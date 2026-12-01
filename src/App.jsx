@@ -14,31 +14,14 @@ import Register from './pages/Register'
 import Shop from './pages/Shop'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
-
-// Temporary placeholder for pages we haven't built yet
-function PagePlaceholder({ title }) {
-  return (
-    <div className="mx-auto max-w-[1280px] px-6 py-10">
-      <h1 className="text-2xl font-semibold text-[#1e3425]">
-        {title}
-      </h1>
-
-      <p className="mt-2 text-[#424843]">
-        This page will be implemented using the original TerraWear Stitch design.
-      </p>
-    </div>
-  )
-}
+import MyAccount from './pages/MyAccount'
 
 function App() {
   return (
     <CartProvider>
       <BrowserRouter>
         <Routes>
-
-          {/* Store pages share the same header */}
           <Route element={<StoreLayout />}>
-
             <Route
               path="/"
               element={<Navigate to="/shop" replace />}
@@ -59,16 +42,21 @@ function App() {
               element={<Checkout />}
             />
 
+            <Route
+              path="/account"
+              element={<MyAccount />}
+            />
           </Route>
 
-          {/* Login uses a separate layout */}
           <Route
             path="/login"
             element={<Login />}
           />
 
-          <Route path="/register" element={<Register />} />
-
+          <Route
+            path="/register"
+            element={<Register />}
+          />
         </Routes>
       </BrowserRouter>
     </CartProvider>

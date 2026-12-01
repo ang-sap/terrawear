@@ -6,6 +6,36 @@ const User = require('../models/User')
 
 const router = express.Router()
 
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers.authorization
+  const token = authHeader && authHeader.split(' ')[1]
+
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: 'Authentication required.',
+    })
+  }
+
+  if (!process.env.JWT_SECRET) {
+    return res.status(500).json({
+      success: false,
+      message: 'Authentication configuration is missing.',
+    })
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET)
+    req.userId = decoded.userId
+    next()
+  } catch {
+    return res.status(401).json({
+      success: false,
+      message: 'Invalid or expired authentication token.',
+    })
+  }
+}
+
 router.post('/register', async (req, res) => {
   try {
     const {
@@ -193,6 +223,249 @@ router.post('/login', async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error while logging in.',
+    })
+  }
+})
+
+router.get('/me', authenticateToken, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId)
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      })
+    }
+
+    res.status(200).json({
+      success: true,
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+      },
+    })
+  } catch (error) {
+    console.error('Fetch account error:', error.message)
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while fetching account.',
+    })
+  }
+})
+
+router.put('/me', authenticateToken, async (req, res) => {
+  try {
+    const { fullName, email } = req.body
+
+    if (
+      typeof fullName !== 'string' ||
+      typeof email !== 'string' ||
+      !fullName.trim() ||
+      !email.trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please complete all required fields.',
+      })
+    }
+
+    const normalizedName = fullName.trim()
+    const normalizedEmail = email.trim().toLowerCase()
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+    if (!emailPattern.test(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.',
+      })
+    }
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+      _id: { $ne: req.userId },
+    })
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: 'This email address is already in use.',
+      })
+    }
+
+    const user = await User.findById(req.userId)
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      })
+    }
+
+    user.name = normalizedName
+    user.email = normalizedEmail
+
+    await user.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Account updated successfully!',
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+      },
+    })
+  } catch (error) {
+    console.error('Update account error:', error.message)
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: 'This email address is already in use.',
+      })
+    }
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while updating account.',
+    })
+  }
+})
+
+router.put('/me/password', authenticateToken, async (req, res) => {
+  try {
+    const {
+      currentPassword,
+      newPassword,
+      confirmPassword,
+    } = req.body
+
+    if (
+      typeof currentPassword !== 'string' ||
+      typeof newPassword !== 'string' ||
+      typeof confirmPassword !== 'string' ||
+      !currentPassword ||
+      !newPassword ||
+      !confirmPassword
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please complete all password fields.',
+      })
+    }
+
+    if (newPassword.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: 'New password must be at least 8 characters long.',
+      })
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'New passwords do not match.',
+      })
+    }
+
+    if (currentPassword === newPassword) {
+      return res.status(400).json({
+        success: false,
+        message: 'Your new password must be different from your current password.',
+      })
+    }
+
+    const user = await User.findById(req.userId).select('+password')
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      })
+    }
+
+    const isPasswordCorrect = await bcrypt.compare(
+      currentPassword,
+      user.password
+    )
+
+    if (!isPasswordCorrect) {
+      return res.status(401).json({
+        success: false,
+        message: 'Your current password is incorrect.',
+      })
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10)
+
+    user.password = hashedPassword
+
+    await user.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Password updated successfully!',
+    })
+  } catch (error) {
+    console.error('Change password error:', error.message)
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while updating password.',
+    })
+  }
+})
+
+router.delete('/me', authenticateToken, async (req, res) => {
+  try {
+    const { currentPassword } = req.body
+
+    if (
+      typeof currentPassword !== 'string' ||
+      !currentPassword
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your current password to delete your account.',
+      })
+    }
+
+    const user = await User.findById(req.userId).select('+password')
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      })
+    }
+
+    const isPasswordCorrect = await bcrypt.compare(
+      currentPassword,
+      user.password
+    )
+
+    if (!isPasswordCorrect) {
+      return res.status(401).json({
+        success: false,
+        message: 'Your current password is incorrect.',
+      })
+    }
+
+    await User.findByIdAndDelete(req.userId)
+
+    res.status(200).json({
+      success: true,
+      message: 'Your TerraWear account has been permanently deleted.',
+    })
+  } catch (error) {
+    console.error('Delete account error:', error.message)
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while deleting account.',
     })
   }
 })

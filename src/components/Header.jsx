@@ -2,6 +2,7 @@
 import { NavLink } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
 import logo from '../assets/terrawear-logo.svg'
+import ProfileMenu from './ProfileMenu'
 
 function Header() {
   const { cartCount } = useCart()
@@ -14,8 +15,6 @@ function Header() {
   return (
     <header className="fixed top-0 left-0 z-50 w-full border-b border-[#c3c8c1] bg-[#f5f4ee]">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-6">
-
-        {/* TerraWear Logo */}
         <div className="flex items-center gap-2">
           <img
             src={logo}
@@ -24,7 +23,6 @@ function Header() {
           />
         </div>
 
-        {/* Navigation */}
         <nav className="flex items-center gap-6">
           {navigationLinks.map((link) => (
             <NavLink
@@ -48,16 +46,7 @@ function Header() {
             </NavLink>
           ))}
 
-          {/* User Profile */}
-          <NavLink
-            to="/login"
-            aria-label="User Profile"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#c3c8c1] text-[#424843] transition-colors hover:border-[#1e3425] hover:text-[#1e3425]"
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              person
-            </span>
-          </NavLink>
+          <ProfileMenu />
         </nav>
       </div>
     </header>
