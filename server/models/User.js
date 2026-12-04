@@ -1,4 +1,3 @@
-
 const mongoose = require('mongoose')
 
 const userSchema = new mongoose.Schema(
@@ -8,7 +7,6 @@ const userSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
-
     email: {
       type: String,
       required: true,
@@ -16,14 +14,17 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
     },
-
     password: {
       type: String,
       required: true,
       minlength: 8,
       select: false,
     },
-
+    role: {
+      type: String,
+      enum: ['customer', 'admin'],
+      default: 'customer',
+    },
     termsAcceptedAt: {
       type: Date,
       required: true,

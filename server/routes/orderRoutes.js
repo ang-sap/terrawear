@@ -1,0 +1,198 @@
+const express = require('express')
+const mongoose = require('mongoose')
+const { randomBytes } = require('crypto')
+const Product = require('../models/Product')
+const Order = require('../models/Order')
+const { authenticateToken } = require('../middleware/authMiddleware')
+
+const router = express.Router()
+
+router.post('/', authenticateToken, async (req, res) => {
+  const { customer, deliveryAddress, deliveryMethod, items } = req.body
+
+  if (
+    !customer ||
+    typeof customer.fullName !== 'string' ||
+    typeof customer.email !== 'string' ||
+    typeof customer.phone !== 'string' ||
+    !customer.fullName.trim() ||
+    !customer.email.trim() ||
+    !customer.phone.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide complete customer information.',
+    })
+  }
+
+  if (
+    !deliveryAddress ||
+    typeof deliveryAddress.streetAddress !== 'string' ||
+    typeof deliveryAddress.city !== 'string' ||
+    typeof deliveryAddress.state !== 'string' ||
+    typeof deliveryAddress.postalCode !== 'string' ||
+    !deliveryAddress.streetAddress.trim() ||
+    !deliveryAddress.city.trim() ||
+    !deliveryAddress.state.trim() ||
+    !deliveryAddress.postalCode.trim()
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please provide a complete delivery address.',
+    })
+  }
+
+  if (!['standard', 'express'].includes(deliveryMethod)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please select a valid delivery method.',
+    })
+  }
+
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({
+      success: false,
+      message: 'Your cart is empty.',
+    })
+  }
+
+  const quantities = new Map()
+
+  for (const item of items) {
+    if (
+      !item ||
+      !mongoose.isValidObjectId(item.productId) ||
+      !Number.isInteger(Number(item.quantity)) ||
+      Number(item.quantity) < 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'Your cart contains an invalid product or quantity.',
+      })
+    }
+
+    const productId = String(item.productId)
+    quantities.set(productId, (quantities.get(productId) || 0) + Number(item.quantity))
+  }
+
+  await Order.init()
+  const session = await mongoose.startSession()
+  let createdOrder
+  let remainingStock = []
+
+  try {
+    await session.withTransaction(async () => {
+      const orderItems = []
+      let subtotal = 0
+      const updatedStock = []
+
+      for (const [productId, quantity] of quantities.entries()) {
+        const product = await Product.findOneAndUpdate(
+          {
+            _id: productId,
+            stock: { $gte: quantity },
+          },
+          {
+            $inc: { stock: -quantity },
+          },
+          {
+            new: true,
+            session,
+          }
+        )
+
+        if (!product) {
+          const currentProduct = await Product.findById(productId).session(session)
+
+          if (!currentProduct) {
+            const error = new Error('A product in your cart is no longer available.')
+            error.status = 409
+            throw error
+          }
+
+          const error = new Error(
+            `Only ${currentProduct.stock} unit(s) of ${currentProduct.name} are currently available. Please update your cart.`
+          )
+          error.status = 409
+          throw error
+        }
+
+        const itemSubtotal = product.price * quantity
+        subtotal += itemSubtotal
+
+        orderItems.push({
+          product: product._id,
+          name: product.name,
+          sku: product.sku || '',
+          image: product.image || '',
+          material: product.material || '',
+          unitPrice: product.price,
+          quantity,
+          subtotal: itemSubtotal,
+        })
+
+        updatedStock.push({
+          productId: String(product._id),
+          remainingStock: product.stock,
+        })
+      }
+
+      const shippingFee = deliveryMethod === 'express' ? 250 : 0
+      const orderNumber = `TW-${Date.now()}-${randomBytes(2).toString('hex').toUpperCase()}`
+
+      const [order] = await Order.create(
+        [{
+          orderNumber,
+          user: req.userId,
+          customer: {
+            fullName: customer.fullName.trim(),
+            email: customer.email.trim().toLowerCase(),
+            phone: customer.phone.trim(),
+          },
+          deliveryAddress: {
+            streetAddress: deliveryAddress.streetAddress.trim(),
+            apartment: String(deliveryAddress.apartment || '').trim(),
+            city: deliveryAddress.city.trim(),
+            state: deliveryAddress.state.trim(),
+            postalCode: deliveryAddress.postalCode.trim(),
+            country: 'Philippines',
+          },
+          deliveryMethod,
+          items: orderItems,
+          subtotal,
+          shippingFee,
+          total: subtotal + shippingFee,
+        }],
+        { session }
+      )
+
+      createdOrder = order
+      remainingStock = updatedStock
+    })
+
+    res.status(201).json({
+      success: true,
+      message: 'Order placed successfully! Product stock has been updated.',
+      data: {
+        orderNumber: createdOrder.orderNumber,
+        subtotal: createdOrder.subtotal,
+        shippingFee: createdOrder.shippingFee,
+        total: createdOrder.total,
+        status: createdOrder.status,
+        items: createdOrder.items,
+        remainingStock,
+      },
+    })
+  } catch (error) {
+    console.error('Order creation error:', error.message)
+
+    res.status(error.status || 500).json({
+      success: false,
+      message: error.message || 'Unable to place your order.',
+    })
+  } finally {
+    await session.endSession()
+  }
+})
+
+module.exports = router

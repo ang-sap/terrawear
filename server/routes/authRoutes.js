@@ -133,6 +133,7 @@ router.post('/register', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
       token,
     })
@@ -214,6 +215,7 @@ router.post('/login', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
       token,
     })
@@ -244,6 +246,7 @@ router.get('/me', authenticateToken, async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
     })
   } catch (error) {
@@ -316,6 +319,7 @@ router.put('/me', authenticateToken, async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
     })
   } catch (error) {

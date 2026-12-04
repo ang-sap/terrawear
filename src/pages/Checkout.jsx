@@ -1,7 +1,8 @@
 
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
+import { apiRequest, getStoredSession } from '../services/api'
 
 const formatPeso = (amount) =>
   `₱${amount.toLocaleString('en-PH', {
@@ -10,21 +11,93 @@ const formatPeso = (amount) =>
   })}`
 
 function Checkout() {
-  const { cartItems, cartCount, cartSubtotal } = useCart()
+  const navigate = useNavigate()
+  const { cartItems, cartCount, cartSubtotal, clearCart, syncProducts } = useCart()
 
   const [deliveryMethod, setDeliveryMethod] = useState('standard')
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [customerName, setCustomerName] = useState('')
+  const [orderDetails, setOrderDetails] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
 
   const shippingCost = deliveryMethod === 'express' ? 250 : 0
   const totalAmount = cartSubtotal + shippingCost
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
+    setSubmitError('')
+
+    if (cartItems.length === 0) {
+      setSubmitError('Your cart is empty.')
+      return
+    }
+
+    const session = getStoredSession()
+
+    if (!session.token) {
+      navigate('/login', { replace: true })
+      return
+    }
 
     const formData = new FormData(event.currentTarget)
-    setCustomerName(formData.get('fullName'))
-    setOrderPlaced(true)
+    const fullName = String(formData.get('fullName') || '').trim()
+
+    const payload = {
+      customer: {
+        fullName,
+        email: String(formData.get('email') || '').trim(),
+        phone: String(formData.get('phone') || '').trim(),
+      },
+      deliveryAddress: {
+        streetAddress: String(formData.get('streetAddress') || '').trim(),
+        apartment: String(formData.get('apartment') || '').trim(),
+        city: String(formData.get('city') || '').trim(),
+        state: String(formData.get('state') || '').trim(),
+        postalCode: String(formData.get('postalCode') || '').trim(),
+      },
+      deliveryMethod,
+      items: cartItems.map((item) => ({
+        productId: item.id,
+        quantity: item.quantity,
+      })),
+    }
+
+    try {
+      setIsSubmitting(true)
+      const response = await apiRequest('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+
+      setCustomerName(fullName)
+      setOrderDetails(response.data)
+      setOrderPlaced(true)
+      clearCart()
+    } catch (error) {
+      setSubmitError(error.message || 'Unable to place your order.')
+
+      if (error.status === 401) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+        sessionStorage.removeItem('token')
+        sessionStorage.removeItem('user')
+        navigate('/login', { replace: true })
+      } else if (error.status === 409) {
+        try {
+          const productResponse = await apiRequest('/api/products', { auth: false })
+          const latestProducts = productResponse.data.map((product) => ({
+            ...product,
+            id: String(product._id),
+          }))
+          syncProducts(latestProducts)
+        } catch {
+          setSubmitError(`${error.message} Please return to your cart and review the quantities.`)
+        }
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -388,7 +461,7 @@ function Checkout() {
               <div className="pt-1">
                 <button
                   type="submit"
-                  disabled={cartItems.length === 0}
+                  disabled={cartItems.length === 0 || isSubmitting || orderPlaced}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#344b3a] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[20px]">
@@ -396,14 +469,20 @@ function Checkout() {
                   </span>
 
                   <span>
-                    Place Order ({formatPeso(totalAmount)})
+                    {isSubmitting ? 'Processing Order...' : `Place Order (${formatPeso(totalAmount)})`}
                   </span>
                 </button>
               </div>
 
             </form>
 
-            {/* Simulated Order Confirmation */}
+            {submitError && (
+              <p className="rounded-lg border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]" role="alert">
+                {submitError}
+              </p>
+            )}
+
+            {/* Order Confirmation */}
             {orderPlaced && (
               <section className="rounded-lg bg-[#d5e4cb] p-6 shadow-sm">
                 <div className="flex items-start gap-4">
@@ -420,9 +499,9 @@ function Checkout() {
                     </h3>
 
                     <p className="mt-1 text-base text-[#586753]">
-                      Thank you, {customerName}. Your order #TW-80412
-                      has been received and is currently being assembled
-                      with plastic-free materials.
+                      Thank you, {customerName}. Your order #{orderDetails?.orderNumber}
+                      has been saved successfully. Product stock has been updated.
+                      Your order total is {formatPeso(orderDetails?.total || 0)}.
                     </p>
 
                     <div className="mt-4 flex gap-2">
@@ -430,9 +509,13 @@ function Checkout() {
                         <span className="material-symbols-outlined text-[18px]">
                           receipt_long
                         </span>
-                        View Packing Receipt
+                        Order Status: {orderDetails?.status || 'placed'}
                       </span>
                     </div>
+                    <Link to="/shop" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#1e3425] hover:underline">
+                      Continue Shopping
+                      <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                    </Link>
                   </div>
                 </div>
               </section>
@@ -441,6 +524,7 @@ function Checkout() {
           </div>
 
           {/* Right Column: Order Summary */}
+          {!orderPlaced && (
           <aside className="lg:sticky lg:top-20 lg:col-span-5">
             <div className="rounded-lg bg-white p-6 shadow-sm">
 
@@ -575,6 +659,7 @@ function Checkout() {
 
             </div>
           </aside>
+          )}
 
         </div>
       </div>

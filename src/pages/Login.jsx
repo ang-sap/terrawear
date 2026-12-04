@@ -1,4 +1,3 @@
-
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import logo from '../assets/terrawear-logo.svg'
@@ -13,7 +12,6 @@ function Login() {
     setError('')
 
     const formData = new FormData(event.currentTarget)
-
     const email = formData.get('email')
     const password = formData.get('password')
     const rememberMe = formData.get('remember-me') === 'on'
@@ -36,10 +34,19 @@ function Login() {
       }
 
       const storage = rememberMe ? localStorage : sessionStorage
+      const otherStorage = rememberMe ? sessionStorage : localStorage
+
+      otherStorage.removeItem('token')
+      otherStorage.removeItem('user')
+
       storage.setItem('token', data.token)
       storage.setItem('user', JSON.stringify(data.data))
 
-      navigate('/shop')
+      window.dispatchEvent(new Event('terrawear-user-updated'))
+
+      navigate(data.data?.role === 'admin' ? '/admin/dashboard' : '/shop', {
+        replace: true,
+      })
     } catch (err) {
       setError(err.message || 'Unable to connect to the server.')
     } finally {
@@ -106,6 +113,7 @@ function Login() {
               <div className="mt-2 flex justify-end">
                 <a
                   href="#"
+                  onClick={(event) => event.preventDefault()}
                   className="text-xs font-medium text-[#1e3425] hover:text-[#344b3a] hover:underline"
                 >
                   Forgot password?
