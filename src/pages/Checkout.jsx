@@ -5,16 +5,64 @@ import { useCart } from '../context/CartContext'
 import { apiRequest, getStoredSession } from '../services/api'
 
 const formatPeso = (amount) =>
-  `₱${amount.toLocaleString('en-PH', {
+  `₱${Number(amount || 0).toLocaleString('en-PH', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`
 
+const paymentMethods = [
+  {
+    value: 'cash_on_delivery',
+    label: 'Cash on Delivery',
+    description: 'Pay when your order arrives',
+    icon: 'payments',
+  },
+  {
+    value: 'gcash',
+    label: 'GCash',
+    description: 'Pay using your GCash wallet',
+    icon: 'smartphone',
+  },
+  {
+    value: 'maya',
+    label: 'Maya',
+    description: 'Pay using your Maya wallet',
+    icon: 'account_balance_wallet',
+  },
+  {
+    value: 'bank_transfer',
+    label: 'Bank Transfer',
+    description: 'Transfer through your preferred bank',
+    icon: 'account_balance',
+  },
+]
+
+function FieldLabel({ htmlFor, children, required = false }) {
+  return (
+    <label
+      htmlFor={htmlFor}
+      className="mb-1 block text-sm font-medium text-[#1b1c19]"
+    >
+      {children}
+      {required && <span className="ml-1 text-[#c2414b]">*</span>}
+    </label>
+  )
+}
+
 function Checkout() {
   const navigate = useNavigate()
-  const { cartItems, cartCount, cartSubtotal, isCartLoading, clearCart, refreshCart } = useCart()
+
+  const {
+    cartItems,
+    cartCount,
+    cartSubtotal,
+    isCartLoading,
+    clearCart,
+    refreshCart,
+  } = useCart()
 
   const [deliveryMethod, setDeliveryMethod] = useState('standard')
+  const [paymentMethod, setPaymentMethod] = useState('cash_on_delivery')
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [customerName, setCustomerName] = useState('')
   const [orderDetails, setOrderDetails] = useState(null)
@@ -22,6 +70,7 @@ function Checkout() {
   const [submitError, setSubmitError] = useState('')
   const [isLoadingSavedDetails, setIsLoadingSavedDetails] = useState(false)
   const [savedDetailsError, setSavedDetailsError] = useState('')
+
   const [formValues, setFormValues] = useState(() => {
     const session = getStoredSession()
     const user = session.user || {}
@@ -41,6 +90,11 @@ function Checkout() {
 
   const shippingCost = deliveryMethod === 'express' ? 250 : 0
   const totalAmount = cartSubtotal + shippingCost
+
+  const selectedPayment = paymentMethods.find(
+    (method) => method.value === paymentMethod
+  )
+
   const hasSavedDeliveryDetails = Boolean(
     formValues.phone &&
     formValues.streetAddress &&
@@ -62,6 +116,7 @@ function Checkout() {
 
       try {
         const response = await apiRequest('/api/auth/me')
+
         if (!isMounted) return
 
         const user = response.data || {}
@@ -84,7 +139,9 @@ function Checkout() {
         }
       } catch (error) {
         if (isMounted) {
-          setSavedDetailsError(error.message || 'Unable to load your saved account details.')
+          setSavedDetailsError(
+            error.message || 'Unable to load your saved account details.'
+          )
         }
       } finally {
         if (isMounted) {
@@ -102,6 +159,7 @@ function Checkout() {
 
   const handleFieldChange = (event) => {
     const { name, value } = event.target
+
     setFormValues((current) => ({
       ...current,
       [name]: value,
@@ -141,10 +199,12 @@ function Checkout() {
         postalCode: String(formData.get('postalCode') || '').trim(),
       },
       deliveryMethod,
+      paymentMethod,
     }
 
     try {
       setIsSubmitting(true)
+
       const response = await apiRequest('/api/orders', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -162,13 +222,16 @@ function Checkout() {
         localStorage.removeItem('user')
         sessionStorage.removeItem('token')
         sessionStorage.removeItem('user')
+
         window.dispatchEvent(new Event('terrawear-user-updated'))
         navigate('/login', { replace: true })
       } else if (error.status === 409) {
         const refreshResult = await refreshCart()
 
         if (!refreshResult.success) {
-          setSubmitError(`${error.message} Please return to your cart and review the quantities.`)
+          setSubmitError(
+            `${error.message} Please return to your cart and review the quantities.`
+          )
         }
       }
     } finally {
@@ -178,8 +241,6 @@ function Checkout() {
 
   return (
     <div className="min-h-screen w-full bg-[#f5f4ee]">
-
-      {/* Checkout Progress */}
       <div className="w-full bg-[#f5f4ee] py-4">
         <nav
           aria-label="Checkout Progress"
@@ -203,10 +264,7 @@ function Checkout() {
         </nav>
       </div>
 
-      {/* Main Content */}
       <div className="mx-auto w-full max-w-[1200px] px-6 py-6">
-
-        {/* Page Heading */}
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-[#1b1c19] sm:text-3xl">
             Checkout &amp; Delivery
@@ -218,20 +276,10 @@ function Checkout() {
           </p>
         </header>
 
-        {/* Checkout Columns */}
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-
-          {/* Left Column: Checkout Form */}
           <div className="flex flex-col gap-6 lg:col-span-7">
-
-            <form
-              onSubmit={handleSubmit}
-              className="flex flex-col gap-6"
-            >
-
-              {/* Section 1: Contact Information */}
+            <form onSubmit={handleSubmit} className="flex flex-col gap-6">
               <section className="rounded-lg bg-white p-6 shadow-sm">
-
                 <div className="mb-4 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[22px] text-[#1e3425]">
                     badge
@@ -247,10 +295,12 @@ function Checkout() {
                     ? 'Loading your saved contact and delivery details...'
                     : hasSavedDeliveryDetails
                       ? 'Your saved account details have been filled in. You can still edit them for this order.'
-                      : 'Your account does not have saved delivery details yet. Add them once in Account Settings to autofill future checkouts.'}
-                  {' '}
+                      : 'Your account does not have saved delivery details yet. Add them once in Account Settings to autofill future checkouts.'}{' '}
                   {!isLoadingSavedDetails && !hasSavedDeliveryDetails && (
-                    <Link to="/account" className="font-semibold text-[#344b3a] underline underline-offset-2 hover:text-[#1e3425]">
+                    <Link
+                      to="/account"
+                      className="font-semibold text-[#344b3a] underline underline-offset-2 hover:text-[#1e3425]"
+                    >
                       Open Account Settings
                     </Link>
                   )}
@@ -262,16 +312,15 @@ function Checkout() {
                   </p>
                 )}
 
-                <div className="space-y-4">
+                <p className="mb-4 text-xs text-[#737972]">
+                  Fields marked <span className="font-semibold text-[#c2414b]">*</span> are required.
+                </p>
 
-                  {/* Full Name */}
+                <div className="space-y-4">
                   <div>
-                    <label
-                      htmlFor="full-name"
-                      className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                    >
+                    <FieldLabel htmlFor="full-name" required>
                       Full Name
-                    </label>
+                    </FieldLabel>
 
                     <input
                       id="full-name"
@@ -286,16 +335,11 @@ function Checkout() {
                     />
                   </div>
 
-                  {/* Email and Phone */}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-
                     <div>
-                      <label
-                        htmlFor="email"
-                        className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                      >
+                      <FieldLabel htmlFor="email" required>
                         Email Address
-                      </label>
+                      </FieldLabel>
 
                       <input
                         id="email"
@@ -310,17 +354,14 @@ function Checkout() {
                       />
 
                       <span className="mt-1 block text-xs text-[#737972]">
-                        For order confirmation &amp; tracking receipt.
+                        For order confirmation and tracking receipt.
                       </span>
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="phone"
-                        className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                      >
+                      <FieldLabel htmlFor="phone" required>
                         Phone Number
-                      </label>
+                      </FieldLabel>
 
                       <input
                         id="phone"
@@ -338,14 +379,11 @@ function Checkout() {
                         For courier delivery notifications only.
                       </span>
                     </div>
-
                   </div>
                 </div>
               </section>
 
-              {/* Section 2: Delivery Address */}
               <section className="rounded-lg bg-white p-6 shadow-sm">
-
                 <div className="mb-4 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[22px] text-[#1e3425]">
                     local_shipping
@@ -357,15 +395,10 @@ function Checkout() {
                 </div>
 
                 <div className="space-y-4">
-
-                  {/* Street Address */}
                   <div>
-                    <label
-                      htmlFor="street-address"
-                      className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                    >
+                    <FieldLabel htmlFor="street-address" required>
                       Street Address
-                    </label>
+                    </FieldLabel>
 
                     <input
                       id="street-address"
@@ -374,21 +407,17 @@ function Checkout() {
                       value={formValues.streetAddress}
                       onChange={handleFieldChange}
                       autoComplete="address-line1"
-                      placeholder="Unit 12B Tower 2, San Lorenzo Place, EDSA cor. Chino Roces Ave."
+                      placeholder="House number, street name, building"
                       required
                       className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
                     />
                   </div>
 
-                  {/* Apartment / Unit */}
                   <div>
                     <div className="mb-1 flex items-center justify-between">
-                      <label
-                        htmlFor="apt-suite"
-                        className="text-sm font-medium text-[#1b1c19]"
-                      >
+                      <FieldLabel htmlFor="apt-suite">
                         Apartment, Suite, Unit
-                      </label>
+                      </FieldLabel>
 
                       <span className="text-xs text-[#737972]">
                         Optional
@@ -402,21 +431,16 @@ function Checkout() {
                       value={formValues.apartment}
                       onChange={handleFieldChange}
                       autoComplete="address-line2"
-                      placeholder="Barangay San Lorenzo"
+                      placeholder="Apartment, floor, or unit number"
                       className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
                     />
                   </div>
 
-                  {/* City, State, Postal Code */}
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-
                     <div>
-                      <label
-                        htmlFor="city"
-                        className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                      >
+                      <FieldLabel htmlFor="city" required>
                         City
-                      </label>
+                      </FieldLabel>
 
                       <input
                         id="city"
@@ -432,12 +456,9 @@ function Checkout() {
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="state"
-                        className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                      >
-                        State
-                      </label>
+                      <FieldLabel htmlFor="state" required>
+                        Province
+                      </FieldLabel>
 
                       <input
                         id="state"
@@ -453,12 +474,9 @@ function Checkout() {
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="postal-code"
-                        className="mb-1 block text-sm font-medium text-[#1b1c19]"
-                      >
+                      <FieldLabel htmlFor="postal-code" required>
                         Postal Code
-                      </label>
+                      </FieldLabel>
 
                       <input
                         id="postal-code"
@@ -472,14 +490,11 @@ function Checkout() {
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
                       />
                     </div>
-
                   </div>
                 </div>
               </section>
 
-              {/* Section 3: Delivery Method */}
               <section className="rounded-lg bg-white p-6 shadow-sm">
-
                 <div className="mb-4 flex items-center gap-2">
                   <span className="material-symbols-outlined text-[22px] text-[#1e3425]">
                     nest_eco_leaf
@@ -487,6 +502,7 @@ function Checkout() {
 
                   <h2 className="text-lg font-semibold text-[#1e3425]">
                     3. Delivery Method
+                    <span className="ml-1 text-[#c2414b]">*</span>
                   </h2>
                 </div>
 
@@ -495,7 +511,6 @@ function Checkout() {
                     Choose a delivery option
                   </legend>
 
-                  {/* Standard Delivery */}
                   <label
                     className={`flex cursor-pointer items-start justify-between gap-3 rounded-lg p-4 transition-colors ${
                       deliveryMethod === 'standard'
@@ -535,7 +550,6 @@ function Checkout() {
                     </span>
                   </label>
 
-                  {/* Express Delivery */}
                   <label
                     className={`flex cursor-pointer items-start justify-between gap-3 rounded-lg p-4 transition-colors ${
                       deliveryMethod === 'express'
@@ -577,11 +591,79 @@ function Checkout() {
                 </fieldset>
               </section>
 
-              {/* Place Order Button */}
+              <section className="rounded-lg bg-white p-6 shadow-sm">
+                <div className="mb-4 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[22px] text-[#1e3425]">
+                    credit_card
+                  </span>
+
+                  <h2 className="text-lg font-semibold text-[#1e3425]">
+                    4. Payment Method
+                    <span className="ml-1 text-[#c2414b]">*</span>
+                  </h2>
+                </div>
+
+                <fieldset>
+                  <legend className="sr-only">
+                    Choose a payment method
+                  </legend>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {paymentMethods.map((method) => {
+                      const isSelected = paymentMethod === method.value
+
+                      return (
+                        <label
+                          key={method.value}
+                          className={`flex cursor-pointer items-start gap-3 rounded-lg p-4 transition-colors ${
+                            isSelected
+                              ? 'bg-[#d5e4cb]/25'
+                              : 'bg-[#f5f4ee] hover:bg-[#efeee9]'
+                          }`}
+                          style={{
+                            boxShadow: isSelected
+                              ? 'inset 0 0 0 1.5px #1e3425'
+                              : 'inset 0 0 0 1px #c3c8c1',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name="paymentMethod"
+                            value={method.value}
+                            checked={isSelected}
+                            onChange={() => setPaymentMethod(method.value)}
+                            className="mt-1 h-4 w-4 accent-[#1e3425]"
+                          />
+
+                          <span className="material-symbols-outlined text-[24px] text-[#344b3a]">
+                            {method.icon}
+                          </span>
+
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-[#1e3425]">
+                              {method.label}
+                            </span>
+
+                            <span className="mt-0.5 block text-xs leading-5 text-[#737972]">
+                              {method.description}
+                            </span>
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </fieldset>
+              </section>
+
               <div className="pt-1">
                 <button
                   type="submit"
-                  disabled={isCartLoading || cartItems.length === 0 || isSubmitting || orderPlaced}
+                  disabled={
+                    isCartLoading ||
+                    cartItems.length === 0 ||
+                    isSubmitting ||
+                    orderPlaced
+                  }
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#344b3a] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[20px]">
@@ -589,24 +671,28 @@ function Checkout() {
                   </span>
 
                   <span>
-                    {isCartLoading ? 'Loading Cart...' : isSubmitting ? 'Processing Order...' : `Place Order (${formatPeso(totalAmount)})`}
+                    {isCartLoading
+                      ? 'Loading Cart...'
+                      : isSubmitting
+                        ? 'Processing Order...'
+                        : `Place Order (${formatPeso(totalAmount)})`}
                   </span>
                 </button>
               </div>
-
             </form>
 
             {submitError && (
-              <p className="rounded-lg border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]" role="alert">
+              <p
+                className="rounded-lg border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]"
+                role="alert"
+              >
                 {submitError}
               </p>
             )}
 
-            {/* Order Confirmation */}
             {orderPlaced && (
               <section className="rounded-lg bg-[#d5e4cb] p-6 shadow-sm">
                 <div className="flex items-start gap-4">
-
                   <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#1e3425] text-white">
                     <span className="material-symbols-outlined text-[24px]">
                       done_all
@@ -619,168 +705,181 @@ function Checkout() {
                     </h3>
 
                     <p className="mt-1 text-base text-[#586753]">
-                      Thank you, {customerName}. Your order #{orderDetails?.orderNumber}
-                      has been saved successfully. Product stock has been updated.
-                      Your order total is {formatPeso(orderDetails?.total || 0)}.
+                      Thank you, {customerName}. Your order #
+                      {orderDetails?.orderNumber} has been saved successfully.
+                      Product stock has been updated. Your order total is{' '}
+                      {formatPeso(orderDetails?.total)}.
                     </p>
 
-                    <div className="mt-4 flex gap-2">
-                      <span className="inline-flex items-center gap-1 text-sm font-semibold text-[#1e3425]">
-                        <span className="material-symbols-outlined text-[18px]">
-                          receipt_long
-                        </span>
-                        Order Status: {orderDetails?.status || 'placed'}
-                      </span>
+                    <div className="mt-3 space-y-1 text-sm text-[#1e3425]">
+                      <p>
+                        <span className="font-semibold">Payment Method:</span>{' '}
+                        {paymentMethods.find(
+                          (method) =>
+                            method.value === orderDetails?.paymentMethod
+                        )?.label || selectedPayment?.label}
+                      </p>
+
+                      <p>
+                        <span className="font-semibold">Payment Status:</span>{' '}
+                        {orderDetails?.paymentStatus || 'pending'}
+                      </p>
+
+                      <p>
+                        <span className="font-semibold">Order Status:</span>{' '}
+                        {orderDetails?.status || 'placed'}
+                      </p>
                     </div>
-                    <Link to="/shop" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#1e3425] hover:underline">
+
+                    <Link
+                      to="/shop"
+                      className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#1e3425] hover:underline"
+                    >
                       Continue Shopping
-                      <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                      <span className="material-symbols-outlined text-[16px]">
+                        arrow_forward
+                      </span>
                     </Link>
                   </div>
                 </div>
               </section>
             )}
-
           </div>
 
-          {/* Right Column: Order Summary */}
           {!orderPlaced && (
-          <aside className="lg:sticky lg:top-20 lg:col-span-5">
-            <div className="rounded-lg bg-white p-6 shadow-sm">
+            <aside className="lg:sticky lg:top-20 lg:col-span-5">
+              <div className="rounded-lg bg-white p-6 shadow-sm">
+                <div className="flex items-center justify-between pb-2">
+                  <h2 className="text-lg font-semibold text-[#1e3425]">
+                    Order Summary
+                  </h2>
 
-              {/* Summary Heading */}
-              <div className="flex items-center justify-between pb-2">
-                <h2 className="text-lg font-semibold text-[#1e3425]">
-                  Order Summary
-                </h2>
+                  <span className="rounded-full bg-[#d5e4cb] px-2.5 py-0.5 text-xs font-medium text-[#586753]">
+                    {cartCount} {cartCount === 1 ? 'item' : 'items'}
+                  </span>
+                </div>
 
-                <span className="rounded-full bg-[#d5e4cb] px-2.5 py-0.5 text-xs font-medium text-[#586753]">
-                  {cartCount} {cartCount === 1 ? 'item' : 'items'}
-                </span>
-              </div>
+                <div className="space-y-4 py-4">
+                  {cartItems.map((item) => (
+                    <div key={item.id} className="flex items-center gap-3">
+                      <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded bg-[#efeee9]">
+                        <img
+                          src={item.image}
+                          alt={item.alt || item.name}
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
 
-              {/* Product Previews */}
-              <div className="space-y-4 py-4">
-                {cartItems.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-3"
-                  >
-                    <div className="h-20 w-20 flex-shrink-0 overflow-hidden rounded bg-[#efeee9]">
-                      <img
-                        src={item.image}
-                        alt={item.alt || item.name}
-                        className="h-full w-full object-cover"
-                      />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-semibold text-[#1b1c19]">
+                          {item.name}
+                        </h3>
+
+                        <p className="text-sm text-[#424843]">
+                          Qty: {item.quantity}
+                          {item.variantDescription
+                            ? ` • ${item.variantDescription}`
+                            : ''}
+                        </p>
+
+                        <p className="text-xs text-[#737972]">
+                          {item.material}
+                        </p>
+                      </div>
+
+                      <div className="text-right">
+                        <span className="whitespace-nowrap text-sm font-semibold text-[#1b1c19]">
+                          {formatPeso(item.price * item.quantity)}
+                        </span>
+                      </div>
                     </div>
+                  ))}
 
-                    <div className="min-w-0 flex-1">
-                      <h3 className="truncate text-sm font-semibold text-[#1b1c19]">
-                        {item.name}
-                      </h3>
+                  {cartItems.length === 0 && (
+                    <p className="py-4 text-sm text-[#737972]">
+                      Your cart is empty.
+                    </p>
+                  )}
+                </div>
 
-                      <p className="text-sm text-[#424843]">
-                        Qty: {item.quantity}
-                        {item.variantDescription
-                          ? ` • ${item.variantDescription}`
-                          : ''}
-                      </p>
+                <div className="space-y-3 border-t border-[#e4e2dd] pt-4">
+                  <div className="flex items-center justify-between text-sm text-[#424843]">
+                    <span>Subtotal</span>
 
-                      <p className="text-xs text-[#737972]">
-                        {item.material}
-                      </p>
-                    </div>
+                    <span className="font-medium text-[#1b1c19]">
+                      {formatPeso(cartSubtotal)}
+                    </span>
+                  </div>
 
-                    <div className="text-right">
-                      <span className="whitespace-nowrap text-sm font-semibold text-[#1b1c19]">
-                        {formatPeso(item.price * item.quantity)}
+                  <div className="flex items-center justify-between text-sm text-[#424843]">
+                    <span className="flex items-center gap-1">
+                      Shipping
+                      <span className="material-symbols-outlined text-[16px] text-[#54624f]">
+                        info
+                      </span>
+                    </span>
+
+                    <span className="font-medium text-[#1e3425]">
+                      {shippingCost === 0
+                        ? 'Free'
+                        : formatPeso(shippingCost)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-sm text-[#424843]">
+                    <span>Estimated Carbon Offsets</span>
+
+                    <span className="font-medium text-[#1b1c19]">
+                      ₱0.00 (Included)
+                    </span>
+                  </div>
+
+                  <div className="my-2 h-px bg-[#e4e2dd]" />
+
+                  <div className="flex items-center justify-between text-sm text-[#424843]">
+                    <span>Payment Method</span>
+
+                    <span className="font-medium text-[#1e3425]">
+                      {selectedPayment?.label}
+                    </span>
+                  </div>
+
+                  <div className="my-2 h-px bg-[#e4e2dd]" />
+
+                  <div className="flex items-center justify-between pt-1">
+                    <div>
+                      <span className="text-lg font-bold text-[#1b1c19]">
+                        Total Amount
+                      </span>
+
+                      <span className="block text-xs text-[#737972]">
+                        Taxes included
                       </span>
                     </div>
-                  </div>
-                ))}
 
-                {cartItems.length === 0 && (
-                  <p className="py-4 text-sm text-[#737972]">
-                    Your cart is empty.
-                  </p>
-                )}
-              </div>
-
-              {/* Cost Calculations */}
-              <div className="space-y-3 border-t border-[#e4e2dd] pt-4">
-
-                <div className="flex items-center justify-between text-sm text-[#424843]">
-                  <span>Subtotal</span>
-
-                  <span className="font-medium text-[#1b1c19]">
-                    {formatPeso(cartSubtotal)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-sm text-[#424843]">
-                  <span className="flex items-center gap-1">
-                    Shipping
-
-                    <span className="material-symbols-outlined text-[16px] text-[#54624f]">
-                      info
-                    </span>
-                  </span>
-
-                  <span className="font-medium text-[#1e3425]">
-                    {shippingCost === 0
-                      ? 'Free'
-                      : formatPeso(shippingCost)}
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between text-sm text-[#424843]">
-                  <span>Estimated Carbon Offsets</span>
-
-                  <span className="font-medium text-[#1b1c19]">
-                    ₱0.00 (Included)
-                  </span>
-                </div>
-
-                <div className="my-2 h-px bg-[#e4e2dd]" />
-
-                <div className="flex items-center justify-between pt-1">
-                  <div>
                     <span className="text-lg font-bold text-[#1b1c19]">
-                      Total Amount
-                    </span>
-
-                    <span className="block text-xs text-[#737972]">
-                      Taxes included
+                      {formatPeso(totalAmount)}
                     </span>
                   </div>
-
-                  <span className="text-lg font-bold text-[#1b1c19]">
-                    {formatPeso(totalAmount)}
-                  </span>
                 </div>
 
-              </div>
+                <div className="mt-6 flex items-center gap-2 rounded-lg bg-[#efeee9] p-4">
+                  <span className="select-none text-xl">🌿</span>
 
-              {/* Packaging Guarantee */}
-              <div className="mt-6 flex items-center gap-2 rounded-lg bg-[#efeee9] p-4">
-                <span className="select-none text-xl">🌿</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-[#1e3425]">
+                      100% Plastic-Free Packaging Guarantee
+                    </p>
 
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#1e3425]">
-                    100% Plastic-Free Packaging Guarantee
-                  </p>
-
-                  <p className="mt-0.5 text-xs leading-tight text-[#424843]">
-                    Enclosed in plant-based compostable film and
-                    unbleached FSC-certified kraft paper tape.
-                  </p>
+                    <p className="mt-0.5 text-xs leading-tight text-[#424843]">
+                      Enclosed in plant-based compostable film and
+                      unbleached FSC-certified kraft paper tape.
+                    </p>
+                  </div>
                 </div>
               </div>
-
-            </div>
-          </aside>
+            </aside>
           )}
-
         </div>
       </div>
     </div>

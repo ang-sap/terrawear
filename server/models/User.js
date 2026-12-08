@@ -1,4 +1,52 @@
+
 const mongoose = require('mongoose')
+
+const savedAddressSchema = new mongoose.Schema({
+  label: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  recipientName: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  streetAddress: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  apartment: {
+    type: String,
+    default: '',
+    trim: true,
+  },
+  city: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  state: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  postalCode: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  phone: {
+    type: String,
+    required: true,
+    trim: true,
+  },
+  isDefault: {
+    type: Boolean,
+    default: false,
+  },
+})
 
 const userSchema = new mongoose.Schema(
   {
@@ -36,6 +84,10 @@ const userSchema = new mongoose.Schema(
       city: { type: String, default: '', trim: true },
       state: { type: String, default: '', trim: true },
       postalCode: { type: String, default: '', trim: true },
+    },
+    addresses: {
+      type: [savedAddressSchema],
+      default: [],
     },
     termsAcceptedAt: {
       type: Date,

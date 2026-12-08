@@ -1,3 +1,4 @@
+
 const mongoose = require('mongoose')
 
 const orderItemSchema = new mongoose.Schema(
@@ -47,6 +48,21 @@ const orderSchema = new mongoose.Schema(
       type: String,
       enum: ['standard', 'express'],
       required: true,
+    },
+    paymentMethod: {
+      type: String,
+      enum: [
+        'cash_on_delivery',
+        'gcash',
+        'maya',
+        'bank_transfer',
+      ],
+      required: true,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['pending', 'paid', 'failed'],
+      default: 'pending',
     },
     items: {
       type: [orderItemSchema],

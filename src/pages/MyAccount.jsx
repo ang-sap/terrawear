@@ -1,80 +1,132 @@
 
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { apiRequest, getStoredSession } from '../services/api'
 
-const inputClass = 'w-full rounded-md border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-sm text-[#1b1c19] outline-none transition-colors placeholder:text-[#737972] focus:border-[#344b3a] focus:ring-1 focus:ring-[#344b3a] disabled:cursor-not-allowed disabled:bg-[#f5f4ee] disabled:text-[#424843]'
+const inputClass =
+  'w-full rounded-md border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-sm text-[#1b1c19] outline-none transition-colors placeholder:text-[#737972] focus:border-[#344b3a] focus:ring-1 focus:ring-[#344b3a] disabled:cursor-not-allowed disabled:bg-[#f5f4ee] disabled:text-[#737972]'
 
-const labelClass = 'mb-2 block text-sm font-medium text-[#424843]'
+const labelClass =
+  'mb-1.5 block text-sm font-medium text-[#424843]'
 
-function readAccountSession() {
-  try {
-    if (localStorage.getItem('token')) {
-      return {
-        storage: 'local',
-        token: localStorage.getItem('token'),
-        user: JSON.parse(localStorage.getItem('user') || 'null'),
-      }
-    }
+const emptyAddress = {
+  label: '',
+  recipientName: '',
+  streetAddress: '',
+  apartment: '',
+  city: '',
+  state: '',
+  postalCode: '',
+  phone: '',
+  isDefault: false,
+}
 
-    if (sessionStorage.getItem('token')) {
-      return {
-        storage: 'session',
-        token: sessionStorage.getItem('token'),
-        user: JSON.parse(sessionStorage.getItem('user') || 'null'),
-      }
-    }
-  } catch {
-    return { storage: null, token: null, user: null }
+const menuItems = [
+  {
+    id: 'details',
+    label: 'Personal Details',
+    icon: 'person',
+  },
+  {
+    id: 'orders',
+    label: 'Order History',
+    icon: 'receipt_long',
+  },
+  {
+    id: 'addresses',
+    label: 'Saved Addresses',
+    icon: 'location_on',
+  },
+]
+
+const formatPeso = (amount) =>
+  `₱${Number(amount || 0).toLocaleString('en-PH', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`
+
+const formatDate = (date) => {
+  if (!date) return 'Date unavailable'
+
+  return new Date(date).toLocaleDateString('en-PH', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  })
+}
+
+const paymentLabel = (method) => {
+  const methods = {
+    cash_on_delivery: 'Cash on Delivery',
+    gcash: 'GCash',
+    maya: 'Maya',
+    bank_transfer: 'Bank Transfer',
   }
 
-  return { storage: null, token: null, user: null }
+  return methods[method] || 'Not specified'
+}
+
+const statusClass = (status) => {
+  const value = String(status || '').toLowerCase()
+
+  if (value === 'completed' || value === 'shipped') {
+    return 'border-[#c3d5bc] bg-[#d5e4cb] text-[#1e3425]'
+  }
+
+  if (value === 'cancelled') {
+    return 'border-[#e7b6b2] bg-[#ffdad6] text-[#93000a]'
+  }
+
+  return 'border-[#c3c8c1] bg-[#efeee9] text-[#424843]'
 }
 
 function MyAccount() {
   const navigate = useNavigate()
 
-  const [account, setAccount] = useState(readAccountSession)
+  const [account, setAccount] = useState(
+    () => getStoredSession().user || {}
+  )
 
+  const [activeSection, setActiveSection] = useState('details')
   const [isLoadingAccount, setIsLoadingAccount] = useState(true)
+  const [loadError, setLoadError] = useState('')
+
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
   const [isSavingProfile, setIsSavingProfile] = useState(false)
-  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false)
-  const [isDeletingAccount, setIsDeletingAccount] = useState(false)
-
-  const [isEditing, setIsEditing] = useState(false)
-  const [fullName, setFullName] = useState(account.user?.name || '')
-  const [email, setEmail] = useState(account.user?.email || '')
-  const [phone, setPhone] = useState(account.user?.phone || '')
-  const [shippingAddress, setShippingAddress] = useState({
-    streetAddress: account.user?.shippingAddress?.streetAddress || '',
-    apartment: account.user?.shippingAddress?.apartment || '',
-    city: account.user?.shippingAddress?.city || '',
-    state: account.user?.shippingAddress?.state || '',
-    postalCode: account.user?.shippingAddress?.postalCode || '',
-  })
-
   const [profileMessage, setProfileMessage] = useState('')
   const [profileError, setProfileError] = useState('')
-
-  const [isSavingDelivery, setIsSavingDelivery] = useState(false)
-  const [deliveryMessage, setDeliveryMessage] = useState('')
-  const [deliveryError, setDeliveryError] = useState('')
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-
-  const [passwordMessage, setPasswordMessage] = useState('')
-  const [passwordError, setPasswordError] = useState('')
-
   const [showCurrentPassword, setShowCurrentPassword] = useState(false)
   const [showNewPassword, setShowNewPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false)
+  const [passwordMessage, setPasswordMessage] = useState('')
+  const [passwordError, setPasswordError] = useState('')
 
   const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false)
   const [deletePassword, setDeletePassword] = useState('')
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false)
   const [deleteError, setDeleteError] = useState('')
 
-  const clearAccountSession = () => {
+  const [addresses, setAddresses] = useState([])
+  const [isLoadingAddresses, setIsLoadingAddresses] = useState(false)
+  const [addressError, setAddressError] = useState('')
+  const [addressMessage, setAddressMessage] = useState('')
+  const [showAddressForm, setShowAddressForm] = useState(false)
+  const [editingAddressId, setEditingAddressId] = useState(null)
+  const [addressForm, setAddressForm] = useState(emptyAddress)
+  const [isSavingAddress, setIsSavingAddress] = useState(false)
+
+  const [orders, setOrders] = useState([])
+  const [isLoadingOrders, setIsLoadingOrders] = useState(false)
+  const [ordersError, setOrdersError] = useState('')
+  const [expandedOrderId, setExpandedOrderId] = useState(null)
+
+  const clearSession = () => {
     localStorage.removeItem('token')
     localStorage.removeItem('user')
     sessionStorage.removeItem('token')
@@ -87,69 +139,37 @@ function MyAccount() {
     let isMounted = true
 
     const loadAccount = async () => {
-      if (!account.token) {
+      const session = getStoredSession()
+
+      if (!session.token) {
         navigate('/login', { replace: true })
         setIsLoadingAccount(false)
         return
       }
 
       try {
-        const response = await fetch(
-          'http://localhost:5000/api/auth/me',
-          {
-            headers: {
-              Authorization: `Bearer ${account.token}`,
-            },
-          }
-        )
+        setLoadError('')
 
-        const data = await response.json()
-
-        if (!response.ok) {
-          if (response.status === 401 || response.status === 404) {
-            localStorage.removeItem('token')
-            localStorage.removeItem('user')
-            sessionStorage.removeItem('token')
-            sessionStorage.removeItem('user')
-            navigate('/login', { replace: true })
-            return
-          }
-
-          throw new Error(
-            data.message || 'Unable to load account information.'
-          )
-        }
+        const response = await apiRequest('/api/auth/me')
 
         if (!isMounted) return
 
-        const updatedUser = data.data
+        const user = response.data || {}
 
-        const storage =
-          account.storage === 'local' ? localStorage : sessionStorage
+        setAccount(user)
+        setFullName(user.name || '')
+        setEmail(user.email || '')
 
-        storage.setItem('user', JSON.stringify(updatedUser))
-
-        setAccount((current) => ({
-          ...current,
-          user: updatedUser,
-        }))
-
-        setFullName(updatedUser.name)
-        setEmail(updatedUser.email)
-        setPhone(updatedUser.phone || '')
-        setShippingAddress({
-          streetAddress: updatedUser.shippingAddress?.streetAddress || '',
-          apartment: updatedUser.shippingAddress?.apartment || '',
-          city: updatedUser.shippingAddress?.city || '',
-          state: updatedUser.shippingAddress?.state || '',
-          postalCode: updatedUser.shippingAddress?.postalCode || '',
-        })
+        session.storage.setItem('user', JSON.stringify(user))
       } catch (error) {
-        if (isMounted) {
-          setProfileError(
-            error.message || 'Unable to connect to the server.'
-          )
+        if (!isMounted) return
+
+        if (error.status === 401 || error.status === 404) {
+          clearSession()
+          return
         }
+
+        setLoadError(error.message || 'Unable to load your account.')
       } finally {
         if (isMounted) {
           setIsLoadingAccount(false)
@@ -162,24 +182,95 @@ function MyAccount() {
     return () => {
       isMounted = false
     }
-  }, [account.token, account.storage, navigate])
+  }, [])
 
-  const cancelEditing = () => {
-    setFullName(account.user?.name || '')
-    setEmail(account.user?.email || '')
-    setIsEditing(false)
-    setProfileMessage('')
-    setProfileError('')
-  }
+  useEffect(() => {
+    if (activeSection !== 'addresses') return
+
+    let isMounted = true
+
+    const loadAddresses = async () => {
+      setIsLoadingAddresses(true)
+      setAddressError('')
+
+      try {
+        const response = await apiRequest('/api/account/addresses')
+
+        if (isMounted) {
+          setAddresses(response.data?.addresses || [])
+        }
+      } catch (error) {
+        if (isMounted) {
+          if (error.status === 401) {
+            clearSession()
+            return
+          }
+
+          setAddressError(
+            error.message || 'Unable to load saved addresses.'
+          )
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingAddresses(false)
+        }
+      }
+    }
+
+    loadAddresses()
+
+    return () => {
+      isMounted = false
+    }
+  }, [activeSection])
+
+  useEffect(() => {
+    if (activeSection !== 'orders') return
+
+    let isMounted = true
+
+    const loadOrders = async () => {
+      setIsLoadingOrders(true)
+      setOrdersError('')
+
+      try {
+        const response = await apiRequest('/api/account/orders')
+
+        if (isMounted) {
+          setOrders(response.data?.orders || [])
+        }
+      } catch (error) {
+        if (isMounted) {
+          if (error.status === 401) {
+            clearSession()
+            return
+          }
+
+          setOrdersError(
+            error.message || 'Unable to load your order history.'
+          )
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingOrders(false)
+        }
+      }
+    }
+
+    loadOrders()
+
+    return () => {
+      isMounted = false
+    }
+  }, [activeSection])
 
   const handleProfileSubmit = async (event) => {
     event.preventDefault()
-
     setProfileMessage('')
     setProfileError('')
 
     if (!fullName.trim() || !email.trim()) {
-      setProfileError('Please complete both fields.')
+      setProfileError('Please complete your name and email address.')
       return
     }
 
@@ -193,150 +284,49 @@ function MyAccount() {
     try {
       setIsSavingProfile(true)
 
-      const response = await fetch(
-        'http://localhost:5000/api/auth/me',
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${account.token}`,
-          },
-          body: JSON.stringify({
-            fullName: fullName.trim(),
-            email: email.trim().toLowerCase(),
-          }),
-        }
-      )
+      const response = await apiRequest('/api/auth/me', {
+        method: 'PUT',
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          email: email.trim().toLowerCase(),
+        }),
+      })
 
-      const data = await response.json()
-
-      if (response.status === 401) {
-        clearAccountSession()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Unable to update account.')
-      }
-
-      const updatedUser = data.data
-
-      const storage =
-        account.storage === 'local' ? localStorage : sessionStorage
-
-      storage.setItem('user', JSON.stringify(updatedUser))
-
-      window.dispatchEvent(new Event('terrawear-user-updated'))
+      const updatedUser = response.data
 
       setAccount((current) => ({
         ...current,
-        user: updatedUser,
+        ...updatedUser,
       }))
 
-      setFullName(updatedUser.name)
-      setEmail(updatedUser.email)
-      setIsEditing(false)
+      setFullName(updatedUser.name || '')
+      setEmail(updatedUser.email || '')
+
+      const session = getStoredSession()
+
+      if (session.storage) {
+        session.storage.setItem('user', JSON.stringify(updatedUser))
+      }
+
+      window.dispatchEvent(new Event('terrawear-user-updated'))
 
       setProfileMessage(
-        data.message || 'Account updated successfully!'
+        response.message || 'Your personal details have been updated.'
       )
     } catch (error) {
-      setProfileError(
-        error.message || 'Unable to connect to the server.'
-      )
+      if (error.status === 401) {
+        clearSession()
+        return
+      }
+
+      setProfileError(error.message || 'Unable to update your profile.')
     } finally {
       setIsSavingProfile(false)
     }
   }
 
-  const handleShippingAddressChange = (event) => {
-    const { name, value } = event.target
-    setShippingAddress((current) => ({
-      ...current,
-      [name]: value,
-    }))
-  }
-
-  const handleDeliveryDetailsSubmit = async (event) => {
-    event.preventDefault()
-    setDeliveryMessage('')
-    setDeliveryError('')
-
-    if (
-      !phone.trim() ||
-      !shippingAddress.streetAddress.trim() ||
-      !shippingAddress.city.trim() ||
-      !shippingAddress.state.trim() ||
-      !shippingAddress.postalCode.trim()
-    ) {
-      setDeliveryError('Please complete your contact number and required delivery address fields.')
-      return
-    }
-
-    try {
-      setIsSavingDelivery(true)
-
-      const response = await fetch(
-        'http://localhost:5000/api/auth/me/delivery-details',
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${account.token}`,
-          },
-          body: JSON.stringify({
-            phone: phone.trim(),
-            shippingAddress: {
-              streetAddress: shippingAddress.streetAddress.trim(),
-              apartment: shippingAddress.apartment.trim(),
-              city: shippingAddress.city.trim(),
-              state: shippingAddress.state.trim(),
-              postalCode: shippingAddress.postalCode.trim(),
-            },
-          }),
-        }
-      )
-
-      const data = await response.json()
-
-      if (response.status === 401) {
-        clearAccountSession()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Unable to save contact and delivery details.')
-      }
-
-      const updatedUser = data.data
-      const storage = account.storage === 'local' ? localStorage : sessionStorage
-
-      storage.setItem('user', JSON.stringify(updatedUser))
-      window.dispatchEvent(new Event('terrawear-user-updated'))
-
-      setAccount((current) => ({
-        ...current,
-        user: updatedUser,
-      }))
-      setPhone(updatedUser.phone || '')
-      setShippingAddress({
-        streetAddress: updatedUser.shippingAddress?.streetAddress || '',
-        apartment: updatedUser.shippingAddress?.apartment || '',
-        city: updatedUser.shippingAddress?.city || '',
-        state: updatedUser.shippingAddress?.state || '',
-        postalCode: updatedUser.shippingAddress?.postalCode || '',
-      })
-      setDeliveryMessage(data.message || 'Contact and delivery details saved successfully!')
-    } catch (error) {
-      setDeliveryError(error.message || 'Unable to connect to the server.')
-    } finally {
-      setIsSavingDelivery(false)
-    }
-  }
-
   const handlePasswordSubmit = async (event) => {
     event.preventDefault()
-
     setPasswordMessage('')
     setPasswordError('')
 
@@ -346,9 +336,7 @@ function MyAccount() {
     }
 
     if (newPassword.length < 8) {
-      setPasswordError(
-        'Your new password must be at least 8 characters long.'
-      )
+      setPasswordError('Your new password must be at least 8 characters.')
       return
     }
 
@@ -367,59 +355,174 @@ function MyAccount() {
     try {
       setIsUpdatingPassword(true)
 
-      const response = await fetch(
-        'http://localhost:5000/api/auth/me/password',
-        {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${account.token}`,
-          },
-          body: JSON.stringify({
-            currentPassword,
-            newPassword,
-            confirmPassword,
-          }),
-        }
-      )
-
-      const data = await response.json()
-
-      if (
-        response.status === 401 &&
-        data.message === 'Invalid or expired authentication token.'
-      ) {
-        clearAccountSession()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || 'Unable to update password.'
-        )
-      }
+      const response = await apiRequest('/api/auth/me/password', {
+        method: 'PUT',
+        body: JSON.stringify({
+          currentPassword,
+          newPassword,
+          confirmPassword,
+        }),
+      })
 
       setPasswordMessage(
-        data.message || 'Password updated successfully!'
+        response.message || 'Password updated successfully!'
       )
 
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
-
       setShowCurrentPassword(false)
       setShowNewPassword(false)
       setShowConfirmPassword(false)
     } catch (error) {
-      setPasswordError(
-        error.message || 'Unable to connect to the server.'
-      )
+      if (
+        error.status === 401 &&
+        error.message === 'Invalid or expired authentication token.'
+      ) {
+        clearSession()
+        return
+      }
+
+      setPasswordError(error.message || 'Unable to update your password.')
     } finally {
       setIsUpdatingPassword(false)
     }
   }
 
-  const handleDeleteConfirmation = async (event) => {
+  const openNewAddressForm = () => {
+    setEditingAddressId(null)
+    setAddressForm({
+      ...emptyAddress,
+      recipientName: account.name || '',
+      phone: account.phone || '',
+      isDefault: addresses.length === 0,
+    })
+    setAddressMessage('')
+    setAddressError('')
+    setShowAddressForm(true)
+  }
+
+  const openEditAddressForm = (address) => {
+    setEditingAddressId(address._id)
+    setAddressForm({
+      label: address.label || '',
+      recipientName: address.recipientName || '',
+      streetAddress: address.streetAddress || '',
+      apartment: address.apartment || '',
+      city: address.city || '',
+      state: address.state || '',
+      postalCode: address.postalCode || '',
+      phone: address.phone || '',
+      isDefault: Boolean(address.isDefault),
+    })
+    setAddressMessage('')
+    setAddressError('')
+    setShowAddressForm(true)
+  }
+
+  const closeAddressForm = () => {
+    setShowAddressForm(false)
+    setEditingAddressId(null)
+    setAddressForm(emptyAddress)
+    setAddressError('')
+  }
+
+  const handleAddressFieldChange = (event) => {
+    const { name, value, checked, type } = event.target
+
+    setAddressForm((current) => ({
+      ...current,
+      [name]: type === 'checkbox' ? checked : value,
+    }))
+  }
+
+  const handleAddressSubmit = async (event) => {
+    event.preventDefault()
+    setAddressMessage('')
+    setAddressError('')
+
+    try {
+      setIsSavingAddress(true)
+
+      const path = editingAddressId
+        ? `/api/account/addresses/${editingAddressId}`
+        : '/api/account/addresses'
+
+      const response = await apiRequest(path, {
+        method: editingAddressId ? 'PUT' : 'POST',
+        body: JSON.stringify(addressForm),
+      })
+
+      setAddresses(response.data?.addresses || [])
+      setAddressMessage(response.message || 'Address saved successfully!')
+      closeAddressForm()
+    } catch (error) {
+      if (error.status === 401) {
+        clearSession()
+        return
+      }
+
+      setAddressError(error.message || 'Unable to save this address.')
+    } finally {
+      setIsSavingAddress(false)
+    }
+  }
+
+  const handleSetDefaultAddress = async (addressId) => {
+    setAddressError('')
+    setAddressMessage('')
+
+    try {
+      const response = await apiRequest(
+        `/api/account/addresses/${addressId}/default`,
+        {
+          method: 'PATCH',
+        }
+      )
+
+      setAddresses(response.data?.addresses || [])
+      setAddressMessage(response.message || 'Default address updated.')
+    } catch (error) {
+      if (error.status === 401) {
+        clearSession()
+        return
+      }
+
+      setAddressError(error.message || 'Unable to update the default address.')
+    }
+  }
+
+  const handleRemoveAddress = async (addressId) => {
+    const confirmed = window.confirm(
+      'Are you sure you want to remove this saved address?'
+    )
+
+    if (!confirmed) return
+
+    setAddressError('')
+    setAddressMessage('')
+
+    try {
+      const response = await apiRequest(
+        `/api/account/addresses/${addressId}`,
+        {
+          method: 'DELETE',
+        }
+      )
+
+      setAddresses(response.data?.addresses || [])
+      setAddressMessage(response.message || 'Address removed successfully.')
+    } catch (error) {
+      if (error.status === 401) {
+        clearSession()
+        return
+      }
+
+      setAddressError(error.message || 'Unable to remove this address.')
+    }
+  }
+
+  const handleDeleteAccount = async (event) => {
     event.preventDefault()
     setDeleteError('')
 
@@ -431,35 +534,12 @@ function MyAccount() {
     try {
       setIsDeletingAccount(true)
 
-      const response = await fetch(
-        'http://localhost:5000/api/auth/me',
-        {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${account.token}`,
-          },
-          body: JSON.stringify({
-            currentPassword: deletePassword,
-          }),
-        }
-      )
-
-      const data = await response.json()
-
-      if (
-        response.status === 401 &&
-        data.message === 'Invalid or expired authentication token.'
-      ) {
-        clearAccountSession()
-        return
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || 'Unable to delete your account.'
-        )
-      }
+      const response = await apiRequest('/api/auth/me', {
+        method: 'DELETE',
+        body: JSON.stringify({
+          currentPassword: deletePassword,
+        }),
+      })
 
       localStorage.removeItem('token')
       localStorage.removeItem('user')
@@ -470,571 +550,1082 @@ function MyAccount() {
 
       navigate('/login', {
         replace: true,
-        state: { message: data.message },
+        state: { message: response.message },
       })
     } catch (error) {
-      setDeleteError(
-        error.message || 'Unable to connect to the server.'
-      )
+      if (
+        error.status === 401 &&
+        error.message === 'Invalid or expired authentication token.'
+      ) {
+        clearSession()
+        return
+      }
+
+      setDeleteError(error.message || 'Unable to delete your account.')
     } finally {
       setIsDeletingAccount(false)
     }
   }
 
-  const nameForDisplay = account.user?.name || 'TerraWear Customer'
-  const emailForDisplay = account.user?.email || ''
+  const nameForDisplay = account.name || 'TerraWear Customer'
+  const emailForDisplay = account.email || ''
+  const initials = nameForDisplay
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('')
+
+  const activeMenuItem = menuItems.find(
+    (item) => item.id === activeSection
+  )
 
   return (
-    <section className="min-h-screen bg-[#f5f4ee] px-4 py-10 text-[#1b1c19] sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-[1040px]">
+    <main className="min-h-screen w-full bg-[#f5f4ee] px-4 py-8 text-[#1b1c19] sm:px-6 md:py-12 lg:px-8">
+      <div className="mx-auto grid w-full max-w-7xl grid-cols-1 items-start gap-6 lg:grid-cols-12 lg:gap-8">
+        <aside className="flex flex-col gap-6 lg:col-span-4 xl:col-span-3">
+          <section className="rounded-lg border border-[#c3c8c1] bg-white p-6">
+            <div className="flex items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full border border-[#c3c8c1] bg-[#d5e4cb] text-lg font-semibold text-[#1e3425]">
+                {initials || 'TW'}
+              </div>
 
-        <div className="mb-8 flex flex-col gap-4 border-b border-[#c3c8c1] pb-6 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.12em] text-[#54624f]">
-              Your TerraWear account
-            </p>
+              <div className="min-w-0">
+                <h2 className="truncate text-lg font-semibold text-[#1b1c19]">
+                  {isLoadingAccount ? 'Loading account...' : nameForDisplay}
+                </h2>
 
-            <h1 className="text-3xl font-semibold tracking-tight text-[#1e3425] sm:text-4xl">
-              Account Settings
-            </h1>
+                <p className="truncate text-sm text-[#424843]">
+                  {emailForDisplay}
+                </p>
 
-            <p className="mt-2 max-w-xl text-sm leading-6 text-[#424843]">
-              Manage your personal information and keep your account secure.
-            </p>
-          </div>
+                <p className="mt-1 text-xs font-medium text-[#54624f]">
+                  TerraWear Member
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <nav
+            aria-label="Account Navigation"
+            className="overflow-hidden rounded-lg border border-[#c3c8c1] bg-white"
+          >
+            {menuItems.map((item) => {
+              const isActive = activeSection === item.id
+
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveSection(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`flex w-full items-center justify-between border-l-4 px-5 py-4 text-left text-sm transition-colors ${
+                    isActive
+                      ? 'border-[#1e3425] bg-[#f5f4ee] font-semibold text-[#1e3425]'
+                      : 'border-transparent text-[#424843] hover:bg-[#f5f4ee] hover:text-[#1e3425]'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <span
+                      className="material-symbols-outlined text-[20px]"
+                      style={
+                        isActive
+                          ? { fontVariationSettings: "'FILL' 1" }
+                          : undefined
+                      }
+                    >
+                      {item.icon}
+                    </span>
+
+                    {item.label}
+                  </span>
+
+                  <span className="material-symbols-outlined text-[18px]">
+                    chevron_right
+                  </span>
+                </button>
+              )
+            })}
+          </nav>
 
           <Link
             to="/shop"
-            className="inline-flex w-fit items-center gap-2 text-sm font-medium text-[#344b3a] transition-colors hover:text-[#1e3425] hover:underline"
+            className="flex items-center gap-2 px-1 text-sm font-medium text-[#54624f] transition-colors hover:text-[#1e3425]"
           >
             <span className="material-symbols-outlined text-[18px]">
               arrow_back
             </span>
             Back to Shop
           </Link>
-        </div>
+        </aside>
 
-        <div className="mb-6 flex items-center gap-4 rounded-lg border border-[#c3c8c1] bg-[#fbf9f4] px-5 py-4">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[#c3c8c1] bg-[#efeee9] text-[#344b3a]">
-            <span className="material-symbols-outlined text-[25px]">
-              person
-            </span>
+        <section className="min-w-0 lg:col-span-8 xl:col-span-9">
+          <div className="mb-6 border-b border-[#c3c8c1] pb-5">
+            <h1 className="text-2xl font-semibold tracking-tight text-[#1b1c19] sm:text-3xl">
+              {activeMenuItem?.label}
+            </h1>
+
+            <p className="mt-1 text-sm leading-6 text-[#424843]">
+              {activeSection === 'details' &&
+                'Manage your personal information and account password.'}
+
+              {activeSection === 'orders' &&
+                'View your past TerraWear purchases and order receipts.'}
+
+              {activeSection === 'addresses' &&
+                'Manage your Philippine delivery addresses for faster checkout.'}
+            </p>
           </div>
 
-          <div className="min-w-0">
-            <p className="truncate text-base font-semibold text-[#1e3425]">
-              {isLoadingAccount ? 'Loading account...' : nameForDisplay}
+          {loadError && (
+            <p
+              className="mb-5 rounded-md border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]"
+              role="alert"
+            >
+              {loadError}
             </p>
+          )}
 
-            <p className="truncate text-sm text-[#424843]">
-              {emailForDisplay}
-            </p>
-          </div>
-        </div>
-
-        <div className="space-y-6">
-
-          <section className="rounded-lg border border-[#c3c8c1] bg-white p-5 sm:p-7">
-            <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[21px] text-[#344b3a]">
+          {activeSection === 'details' && (
+            <div className="space-y-6">
+              <section className="rounded-lg border border-[#c3c8c1] bg-white p-6 md:p-8">
+                <div className="mb-6 flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-[21px] text-[#1e3425]">
                     person
                   </span>
 
-                  <h2 className="text-lg font-semibold text-[#1e3425]">
-                    Personal Information
-                  </h2>
+                  <div>
+                    <h2 className="text-lg font-semibold text-[#1b1c19]">
+                      Personal Information
+                    </h2>
+
+                    <p className="mt-1 text-sm text-[#737972]">
+                      Update your contact details and account information.
+                    </p>
+                  </div>
                 </div>
 
-                <p className="mt-1 text-sm text-[#737972]">
-                  View and update the details associated with your account.
-                </p>
-              </div>
+                <form onSubmit={handleProfileSubmit}>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="md:col-span-2">
+                      <label className={labelClass} htmlFor="full-name">
+                        Full Name
+                      </label>
 
-              {!isEditing && (
-                <button
-                  type="button"
-                  disabled={isLoadingAccount}
-                  onClick={() => {
-                    setProfileMessage('')
-                    setProfileError('')
-                    setIsEditing(true)
-                  }}
-                  className="inline-flex w-fit items-center justify-center gap-2 rounded-md border border-[#c3c8c1] bg-[#fbf9f4] px-4 py-2 text-sm font-medium text-[#344b3a] transition-colors hover:border-[#82917b] hover:bg-[#f5f4ee] disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    edit
+                      <input
+                        id="full-name"
+                        type="text"
+                        value={fullName}
+                        onChange={(event) => setFullName(event.target.value)}
+                        disabled={isLoadingAccount || isSavingProfile}
+                        className={inputClass}
+                        autoComplete="name"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="email-address">
+                        Email Address
+                      </label>
+
+                      <input
+                        id="email-address"
+                        type="email"
+                        value={email}
+                        onChange={(event) => setEmail(event.target.value)}
+                        disabled={isLoadingAccount || isSavingProfile}
+                        className={inputClass}
+                        autoComplete="email"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="mobile-number">
+                        Mobile Number
+                      </label>
+
+                      <input
+                        id="mobile-number"
+                        type="tel"
+                        value={account.phone || ''}
+                        disabled
+                        className={inputClass}
+                      />
+
+                      <p className="mt-1 text-xs text-[#737972]">
+                        Manage this number in Saved Addresses.
+                      </p>
+                    </div>
+                  </div>
+
+                  {profileError && (
+                    <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
+                      {profileError}
+                    </p>
+                  )}
+
+                  {profileMessage && (
+                    <p className="mt-4 text-sm text-[#344b3a]" role="status">
+                      {profileMessage}
+                    </p>
+                  )}
+
+                  <div className="mt-6 flex justify-end border-t border-[#e4e2dd] pt-5">
+                    <button
+                      type="submit"
+                      disabled={isSavingProfile || isLoadingAccount}
+                      className="rounded-md border border-[#344b3a] bg-[#344b3a] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isSavingProfile ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <section className="rounded-lg border border-[#c3c8c1] bg-white p-6 md:p-8">
+                <div className="mb-6 flex items-center gap-2.5">
+                  <span className="material-symbols-outlined text-[21px] text-[#1e3425]">
+                    lock
                   </span>
-                  Edit Profile
-                </button>
-              )}
-            </div>
 
-            <form onSubmit={handleProfileSubmit}>
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                  <div>
+                    <h2 className="text-lg font-semibold text-[#1b1c19]">
+                      Password
+                    </h2>
 
-                <div>
-                  <label className={labelClass} htmlFor="account-full-name">
-                    Full Name
-                  </label>
-
-                  <input
-                    id="account-full-name"
-                    type="text"
-                    value={fullName}
-                    onChange={(event) => setFullName(event.target.value)}
-                    disabled={!isEditing || isLoadingAccount || isSavingProfile}
-                    className={inputClass}
-                    placeholder="Enter your full name"
-                    autoComplete="name"
-                  />
+                    <p className="mt-1 text-sm text-[#737972]">
+                      Update your account password.
+                    </p>
+                  </div>
                 </div>
 
-                <div>
-                  <label className={labelClass} htmlFor="account-email">
-                    Email Address
-                  </label>
+                <form onSubmit={handlePasswordSubmit}>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="md:col-span-2">
+                      <label className={labelClass} htmlFor="current-password">
+                        Current Password
+                      </label>
 
-                  <input
-                    id="account-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    disabled={!isEditing || isLoadingAccount || isSavingProfile}
-                    className={inputClass}
-                    placeholder="Enter your email address"
-                    autoComplete="email"
-                  />
-                </div>
+                      <div className="relative">
+                        <input
+                          id="current-password"
+                          type={showCurrentPassword ? 'text' : 'password'}
+                          value={currentPassword}
+                          onChange={(event) =>
+                            setCurrentPassword(event.target.value)
+                          }
+                          disabled={isUpdatingPassword}
+                          className={`${inputClass} pr-12`}
+                          placeholder="Enter current password"
+                          autoComplete="current-password"
+                          required
+                        />
 
-              </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowCurrentPassword((value) => !value)
+                          }
+                          aria-label={
+                            showCurrentPassword
+                              ? 'Hide current password'
+                              : 'Show current password'
+                          }
+                          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-[#737972] hover:text-[#1e3425]"
+                        >
+                          <span className="material-symbols-outlined">
+                            {showCurrentPassword
+                              ? 'visibility_off'
+                              : 'visibility'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
 
-              {profileError && (
-                <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
-                  {profileError}
-                </p>
-              )}
+                    <div>
+                      <label className={labelClass} htmlFor="new-password">
+                        New Password
+                      </label>
 
-              {profileMessage && (
-                <p className="mt-4 text-sm text-[#344b3a]" role="status">
-                  {profileMessage}
-                </p>
-              )}
+                      <div className="relative">
+                        <input
+                          id="new-password"
+                          type={showNewPassword ? 'text' : 'password'}
+                          value={newPassword}
+                          onChange={(event) =>
+                            setNewPassword(event.target.value)
+                          }
+                          disabled={isUpdatingPassword}
+                          className={`${inputClass} pr-12`}
+                          placeholder="Minimum 8 characters"
+                          autoComplete="new-password"
+                          required
+                        />
 
-              {isEditing && (
-                <div className="mt-6 flex flex-col-reverse gap-2 border-t border-[#e4e2dd] pt-5 sm:flex-row sm:justify-end">
-                  <button
-                    type="button"
-                    onClick={cancelEditing}
-                    disabled={isSavingProfile}
-                    className="rounded-md border border-[#c3c8c1] bg-white px-5 py-2.5 text-sm font-medium text-[#424843] transition-colors hover:bg-[#f5f4ee] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowNewPassword((value) => !value)
+                          }
+                          aria-label={
+                            showNewPassword
+                              ? 'Hide new password'
+                              : 'Show new password'
+                          }
+                          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-[#737972] hover:text-[#1e3425]"
+                        >
+                          <span className="material-symbols-outlined">
+                            {showNewPassword
+                              ? 'visibility_off'
+                              : 'visibility'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
 
-                  <button
-                    type="submit"
-                    disabled={isSavingProfile || isLoadingAccount}
-                    className="rounded-md border border-[#344b3a] bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isSavingProfile ? 'Saving...' : 'Save Changes'}
-                  </button>
-                </div>
-              )}
-            </form>
-          </section>
+                    <div>
+                      <label
+                        className={labelClass}
+                        htmlFor="confirm-password"
+                      >
+                        Confirm New Password
+                      </label>
 
-          <section className="rounded-lg border border-[#c3c8c1] bg-white p-5 sm:p-7">
-            <div className="mb-6">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[21px] text-[#344b3a]">
-                  local_shipping
-                </span>
+                      <div className="relative">
+                        <input
+                          id="confirm-password"
+                          type={showConfirmPassword ? 'text' : 'password'}
+                          value={confirmPassword}
+                          onChange={(event) =>
+                            setConfirmPassword(event.target.value)
+                          }
+                          disabled={isUpdatingPassword}
+                          className={`${inputClass} pr-12`}
+                          placeholder="Re-enter new password"
+                          autoComplete="new-password"
+                          required
+                        />
 
-                <h2 className="text-lg font-semibold text-[#1e3425]">
-                  Contact &amp; Delivery Details
-                </h2>
-              </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowConfirmPassword((value) => !value)
+                          }
+                          aria-label={
+                            showConfirmPassword
+                              ? 'Hide confirmation password'
+                              : 'Show confirmation password'
+                          }
+                          className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-[#737972] hover:text-[#1e3425]"
+                        >
+                          <span className="material-symbols-outlined">
+                            {showConfirmPassword
+                              ? 'visibility_off'
+                              : 'visibility'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
 
-              <p className="mt-1 text-sm text-[#737972]">
-                Save your default contact number and delivery address. These details will automatically appear during checkout, and you can still change them for an individual order.
-              </p>
-            </div>
+                  {passwordError && (
+                    <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
+                      {passwordError}
+                    </p>
+                  )}
 
-            <form onSubmit={handleDeliveryDetailsSubmit}>
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className={labelClass} htmlFor="account-phone">
-                    Contact Number
-                  </label>
-                  <input
-                    id="account-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="09XX XXX XXXX"
-                    autoComplete="tel"
-                    required
-                  />
-                </div>
+                  {passwordMessage && (
+                    <p className="mt-4 text-sm text-[#344b3a]" role="status">
+                      {passwordMessage}
+                    </p>
+                  )}
 
-                <div className="sm:col-span-2">
-                  <label className={labelClass} htmlFor="account-street-address">
-                    Street Address
-                  </label>
-                  <input
-                    id="account-street-address"
-                    name="streetAddress"
-                    type="text"
-                    value={shippingAddress.streetAddress}
-                    onChange={handleShippingAddressChange}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="House number, street, building, or subdivision"
-                    autoComplete="address-line1"
-                    required
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className={labelClass} htmlFor="account-apartment">
-                    Apartment, Unit, Barangay (Optional)
-                  </label>
-                  <input
-                    id="account-apartment"
-                    name="apartment"
-                    type="text"
-                    value={shippingAddress.apartment}
-                    onChange={handleShippingAddressChange}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="Unit, floor, barangay, or additional directions"
-                    autoComplete="address-line2"
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass} htmlFor="account-city">
-                    City / Municipality
-                  </label>
-                  <input
-                    id="account-city"
-                    name="city"
-                    type="text"
-                    value={shippingAddress.city}
-                    onChange={handleShippingAddressChange}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="City or municipality"
-                    autoComplete="address-level2"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass} htmlFor="account-state">
-                    Province / Region
-                  </label>
-                  <input
-                    id="account-state"
-                    name="state"
-                    type="text"
-                    value={shippingAddress.state}
-                    onChange={handleShippingAddressChange}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="Province or region"
-                    autoComplete="address-level1"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className={labelClass} htmlFor="account-postal-code">
-                    Postal Code
-                  </label>
-                  <input
-                    id="account-postal-code"
-                    name="postalCode"
-                    type="text"
-                    value={shippingAddress.postalCode}
-                    onChange={handleShippingAddressChange}
-                    disabled={isLoadingAccount || isSavingDelivery}
-                    className={inputClass}
-                    placeholder="Postal code"
-                    autoComplete="postal-code"
-                    required
-                  />
-                </div>
-              </div>
-
-              {deliveryError && (
-                <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
-                  {deliveryError}
-                </p>
-              )}
-
-              {deliveryMessage && (
-                <p className="mt-4 text-sm text-[#344b3a]" role="status">
-                  {deliveryMessage}
-                </p>
-              )}
-
-              <div className="mt-6 flex justify-end border-t border-[#e4e2dd] pt-5">
-                <button
-                  type="submit"
-                  disabled={isSavingDelivery || isLoadingAccount}
-                  className="w-full rounded-md border border-[#344b3a] bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                >
-                  {isSavingDelivery ? 'Saving Details...' : 'Save Delivery Details'}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          <section className="rounded-lg border border-[#c3c8c1] bg-white p-5 sm:p-7">
-            <div className="mb-6">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[21px] text-[#344b3a]">
-                  lock
-                </span>
-
-                <h2 className="text-lg font-semibold text-[#1e3425]">
-                  Change Password
-                </h2>
-              </div>
-
-              <p className="mt-1 text-sm text-[#737972]">
-                Choose a strong password to help protect your account.
-              </p>
-            </div>
-
-            <form onSubmit={handlePasswordSubmit}>
-              <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-
-                <div>
-                  <label className={labelClass} htmlFor="current-password">
-                    Current Password
-                  </label>
-
-                  <div className="relative">
-                    <input
-                      id="current-password"
-                      type={showCurrentPassword ? 'text' : 'password'}
-                      value={currentPassword}
-                      onChange={(event) => setCurrentPassword(event.target.value)}
+                  <div className="mt-6 flex justify-end border-t border-[#e4e2dd] pt-5">
+                    <button
+                      type="submit"
                       disabled={isUpdatingPassword}
-                      className={`${inputClass} pr-11`}
-                      placeholder="Current password"
+                      className="rounded-md border border-[#344b3a] bg-[#344b3a] px-6 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {isUpdatingPassword ? 'Updating...' : 'Update Password'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+
+              <section className="rounded-lg border border-[#e7b6b2] bg-white p-6">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div>
+                    <h2 className="text-base font-semibold text-[#93000a]">
+                      Delete Account
+                    </h2>
+
+                    <p className="mt-1 max-w-xl text-sm leading-6 text-[#737972]">
+                      Permanently delete your TerraWear account. This action
+                      cannot be undone.
+                    </p>
+                  </div>
+
+                  {!showDeleteConfirmation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError('')
+                        setDeletePassword('')
+                        setShowDeleteConfirmation(true)
+                      }}
+                      className="w-fit rounded-md border border-[#ba1a1a] px-4 py-2 text-sm font-medium text-[#ba1a1a] transition-colors hover:bg-[#fff7f6]"
+                    >
+                      Delete Account
+                    </button>
+                  )}
+                </div>
+
+                {showDeleteConfirmation && (
+                  <form
+                    onSubmit={handleDeleteAccount}
+                    className="mt-5 border-t border-[#e7b6b2] pt-5"
+                  >
+                    <label
+                      className={labelClass}
+                      htmlFor="delete-account-password"
+                    >
+                      Enter your current password to confirm
+                    </label>
+
+                    <input
+                      id="delete-account-password"
+                      type="password"
+                      value={deletePassword}
+                      onChange={(event) =>
+                        setDeletePassword(event.target.value)
+                      }
+                      className={inputClass}
                       autoComplete="current-password"
+                      required
                     />
 
-                    <button
-                      type="button"
-                      aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
-                      onClick={() => setShowCurrentPassword((value) => !value)}
-                      className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[#737972] hover:text-[#1e3425]"
-                    >
-                      <span className="material-symbols-outlined text-[19px]">
-                        {showCurrentPassword ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
+                    {deleteError && (
+                      <p className="mt-3 text-sm text-[#ba1a1a]" role="alert">
+                        {deleteError}
+                      </p>
+                    )}
 
+                    <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowDeleteConfirmation(false)
+                          setDeletePassword('')
+                          setDeleteError('')
+                        }}
+                        disabled={isDeletingAccount}
+                        className="rounded-md border border-[#c3c8c1] px-5 py-2.5 text-sm font-medium text-[#424843] hover:bg-[#f5f4ee]"
+                      >
+                        Cancel
+                      </button>
+
+                      <button
+                        type="submit"
+                        disabled={isDeletingAccount}
+                        className="rounded-md bg-[#ba1a1a] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#93000a] disabled:opacity-60"
+                      >
+                        {isDeletingAccount
+                          ? 'Deleting...'
+                          : 'Confirm Deletion'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeSection === 'addresses' && (
+            <div>
+              <div className="flex flex-col justify-between gap-4 border-b border-[#c3c8c1] pb-6 sm:flex-row sm:items-center">
                 <div>
-                  <label className={labelClass} htmlFor="new-password">
-                    New Password
-                  </label>
-
-                  <div className="relative">
-                    <input
-                      id="new-password"
-                      type={showNewPassword ? 'text' : 'password'}
-                      value={newPassword}
-                      onChange={(event) => setNewPassword(event.target.value)}
-                      disabled={isUpdatingPassword}
-                      className={`${inputClass} pr-11`}
-                      placeholder="At least 8 characters"
-                      autoComplete="new-password"
-                    />
-
-                    <button
-                      type="button"
-                      aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                      onClick={() => setShowNewPassword((value) => !value)}
-                      className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[#737972] hover:text-[#1e3425]"
-                    >
-                      <span className="material-symbols-outlined text-[19px]">
-                        {showNewPassword ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
+                  <p className="text-sm text-[#424843]">
+                    Manage your Philippine delivery addresses for faster
+                    checkout.
+                  </p>
                 </div>
 
-                <div>
-                  <label className={labelClass} htmlFor="confirm-new-password">
-                    Confirm New Password
-                  </label>
-
-                  <div className="relative">
-                    <input
-                      id="confirm-new-password"
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(event) => setConfirmPassword(event.target.value)}
-                      disabled={isUpdatingPassword}
-                      className={`${inputClass} pr-11`}
-                      placeholder="Re-enter new password"
-                      autoComplete="new-password"
-                    />
-
-                    <button
-                      type="button"
-                      aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
-                      onClick={() => setShowConfirmPassword((value) => !value)}
-                      className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[#737972] hover:text-[#1e3425]"
-                    >
-                      <span className="material-symbols-outlined text-[19px]">
-                        {showConfirmPassword ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-
-              {passwordError && (
-                <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
-                  {passwordError}
-                </p>
-              )}
-
-              {passwordMessage && (
-                <p className="mt-4 text-sm text-[#344b3a]" role="status">
-                  {passwordMessage}
-                </p>
-              )}
-
-              <div className="mt-6 flex justify-end border-t border-[#e4e2dd] pt-5">
-                <button
-                  type="submit"
-                  disabled={isUpdatingPassword}
-                  className="w-full rounded-md border border-[#344b3a] bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
-                >
-                  {isUpdatingPassword ? 'Updating...' : 'Update Password'}
-                </button>
-              </div>
-            </form>
-          </section>
-
-          <section className="rounded-lg border border-[#c3c8c1] bg-white p-5 sm:p-7">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-              <div className="max-w-2xl">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[21px] text-[#ba1a1a]">
-                    delete
-                  </span>
-
-                  <h2 className="text-lg font-semibold text-[#93000a]">
-                    Delete Account
-                  </h2>
-                </div>
-
-                <p className="mt-2 text-sm leading-6 text-[#424843]">
-                  Permanently deleting your account will remove your TerraWear profile. This action cannot be undone.
-                </p>
-              </div>
-
-              {!showDeleteConfirmation && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setDeleteError('')
-                    setDeletePassword('')
-                    setShowDeleteConfirmation(true)
-                  }}
-                  className="inline-flex w-fit shrink-0 items-center justify-center gap-2 rounded-md border border-[#ba1a1a] bg-white px-4 py-2.5 text-sm font-medium text-[#ba1a1a] transition-colors hover:bg-[#ffdad6]/40"
+                  onClick={openNewAddressForm}
+                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-[#344b3a] bg-[#344b3a] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425]"
                 >
                   <span className="material-symbols-outlined text-[18px]">
-                    delete
+                    add
                   </span>
-                  Delete Account
+                  Add New Address
                 </button>
+              </div>
+
+              {addressError && (
+                <p
+                  className="mt-5 rounded-md border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]"
+                  role="alert"
+                >
+                  {addressError}
+                </p>
               )}
-            </div>
 
-            {showDeleteConfirmation && (
-              <form
-                onSubmit={handleDeleteConfirmation}
-                className="mt-5 rounded-md border border-[#e7b6b2] bg-[#fff7f6] p-4"
-              >
-                <p className="text-sm font-semibold text-[#93000a]">
-                  Are you sure you want to delete your account?
+              {addressMessage && (
+                <p
+                  className="mt-5 rounded-md border border-[#c3d5bc] bg-[#edf4e9] px-4 py-3 text-sm text-[#1e3425]"
+                  role="status"
+                >
+                  {addressMessage}
                 </p>
+              )}
 
-                <p className="mt-1 text-sm text-[#424843]">
-                  This will permanently delete your TerraWear account. You will no longer be able to access it.
-                </p>
+              {showAddressForm && (
+                <section className="mt-6 rounded-lg border border-[#c3c8c1] bg-white p-6">
+                  <div className="mb-5 flex items-center justify-between gap-3">
+                    <h2 className="text-lg font-semibold text-[#1b1c19]">
+                      {editingAddressId
+                        ? 'Edit Delivery Address'
+                        : 'Add New Delivery Address'}
+                    </h2>
 
-                <div className="mt-4">
-                  <label
-                    htmlFor="delete-account-password"
-                    className={labelClass}
+                    <button
+                      type="button"
+                      onClick={closeAddressForm}
+                      className="text-sm font-medium text-[#54624f] hover:text-[#1e3425]"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleAddressSubmit}
+                    className="grid grid-cols-1 gap-4 sm:grid-cols-2"
                   >
-                    Enter your current password to confirm
-                  </label>
+                    <div>
+                      <label className={labelClass} htmlFor="address-label">
+                        Address Label
+                      </label>
 
-                  <input
-                    id="delete-account-password"
-                    type="password"
-                    value={deletePassword}
-                    onChange={(event) => setDeletePassword(event.target.value)}
-                    disabled={isDeletingAccount}
-                    className={inputClass}
-                    placeholder="Enter your current password"
-                    autoComplete="current-password"
-                  />
+                      <input
+                        id="address-label"
+                        name="label"
+                        value={addressForm.label}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="e.g. Home, Office"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={labelClass}
+                        htmlFor="recipient-name"
+                      >
+                        Recipient Name
+                      </label>
+
+                      <input
+                        id="recipient-name"
+                        name="recipientName"
+                        value={addressForm.recipientName}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="Full name of recipient"
+                        required
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label
+                        className={labelClass}
+                        htmlFor="street-address"
+                      >
+                        Street Address / Unit / Building
+                      </label>
+
+                      <input
+                        id="street-address"
+                        name="streetAddress"
+                        value={addressForm.streetAddress}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="House number, street, building"
+                        required
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className={labelClass} htmlFor="apartment">
+                        Apartment / Unit / Barangay
+                      </label>
+
+                      <input
+                        id="apartment"
+                        name="apartment"
+                        value={addressForm.apartment}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="Optional"
+                      />
+                    </div>
+
+                    <div>
+                      <label className={labelClass} htmlFor="address-city">
+                        City / Municipality
+                      </label>
+
+                      <input
+                        id="address-city"
+                        name="city"
+                        value={addressForm.city}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="e.g. Makati City"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={labelClass}
+                        htmlFor="address-state"
+                      >
+                        Province / Region
+                      </label>
+
+                      <input
+                        id="address-state"
+                        name="state"
+                        value={addressForm.state}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="e.g. Metro Manila"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={labelClass}
+                        htmlFor="address-postal-code"
+                      >
+                        Postal Code
+                      </label>
+
+                      <input
+                        id="address-postal-code"
+                        name="postalCode"
+                        value={addressForm.postalCode}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="Postal code"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        className={labelClass}
+                        htmlFor="address-phone"
+                      >
+                        Mobile Number
+                      </label>
+
+                      <input
+                        id="address-phone"
+                        name="phone"
+                        type="tel"
+                        value={addressForm.phone}
+                        onChange={handleAddressFieldChange}
+                        className={inputClass}
+                        placeholder="09XX XXX XXXX"
+                        required
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2 text-sm text-[#424843] sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        name="isDefault"
+                        checked={addressForm.isDefault}
+                        onChange={handleAddressFieldChange}
+                        className="h-4 w-4 rounded border-[#c3c8c1] accent-[#1e3425]"
+                      />
+                      Set as my default delivery address
+                    </label>
+
+                    {addressError && (
+                      <p
+                        className="text-sm text-[#ba1a1a] sm:col-span-2"
+                        role="alert"
+                      >
+                        {addressError}
+                      </p>
+                    )}
+
+                    <div className="flex justify-end pt-2 sm:col-span-2">
+                      <button
+                        type="submit"
+                        disabled={isSavingAddress}
+                        className="rounded-md border border-[#344b3a] bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:opacity-60"
+                      >
+                        {isSavingAddress
+                          ? 'Saving Address...'
+                          : editingAddressId
+                            ? 'Save Changes'
+                            : 'Save Address'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              )}
+
+              {isLoadingAddresses ? (
+                <div className="py-16 text-center text-sm text-[#737972]">
+                  Loading saved addresses...
                 </div>
+              ) : addresses.length === 0 ? (
+                <div className="mt-6 rounded-lg border border-dashed border-[#c3c8c1] bg-white px-6 py-14 text-center">
+                  <span className="material-symbols-outlined text-4xl text-[#54624f]">
+                    location_on
+                  </span>
 
-                {deleteError && (
-                  <p className="mt-3 text-sm text-[#ba1a1a]" role="alert">
-                    {deleteError}
+                  <h2 className="mt-3 text-lg font-semibold text-[#1e3425]">
+                    No Saved Addresses Yet
+                  </h2>
+
+                  <p className="mt-1 text-sm text-[#737972]">
+                    Add a delivery address to make your next checkout faster.
                   </p>
-                )}
 
-                <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowDeleteConfirmation(false)
-                      setDeletePassword('')
-                      setDeleteError('')
-                    }}
-                    disabled={isDeletingAccount}
-                    className="rounded-md border border-[#c3c8c1] bg-white px-4 py-2 text-sm font-medium text-[#424843] hover:bg-[#f5f4ee] disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={openNewAddressForm}
+                    className="mt-5 rounded-md bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1e3425]"
                   >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    disabled={isDeletingAccount || !deletePassword}
-                    className="rounded-md border border-[#ba1a1a] bg-[#ba1a1a] px-4 py-2 text-sm font-medium text-white hover:bg-[#93000a] disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {isDeletingAccount ? 'Deleting Account...' : 'Confirm Deletion'}
+                    Add Your First Address
                   </button>
                 </div>
-              </form>
-            )}
-          </section>
+              ) : (
+                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+                  {addresses.map((address) => (
+                    <article
+                      key={address._id}
+                      className="flex flex-col justify-between rounded-lg border border-[#c3c8c1] bg-white p-6 transition-colors hover:border-[#82917b]"
+                    >
+                      <div>
+                        <div className="mb-4 flex items-center justify-between gap-3">
+                          <h2 className="text-lg font-semibold text-[#1b1c19]">
+                            {address.label}
+                          </h2>
 
-        </div>
+                          {address.isDefault && (
+                            <span className="inline-flex items-center rounded border border-[#c3d5bc] bg-[#d5e4cb] px-2.5 py-1 text-xs font-medium text-[#1e3425]">
+                              Default
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="space-y-1 text-sm leading-6 text-[#424843]">
+                          <p className="font-medium text-[#1b1c19]">
+                            {address.recipientName}
+                          </p>
+
+                          <p>{address.streetAddress}</p>
+
+                          {address.apartment && <p>{address.apartment}</p>}
+
+                          <p>
+                            {address.city}, {address.state}{' '}
+                            {address.postalCode}
+                          </p>
+
+                          <p>Philippines</p>
+
+                          <p className="pt-2 text-sm text-[#737972]">
+                            {address.phone}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-[#e4e2dd] pt-5">
+                        {!address.isDefault && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSetDefaultAddress(address._id)
+                            }
+                            className="text-sm font-medium text-[#344b3a] underline underline-offset-4 hover:text-[#1e3425]"
+                          >
+                            Set as Default
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => openEditAddressForm(address)}
+                          className="text-sm font-medium text-[#344b3a] underline underline-offset-4 hover:text-[#1e3425]"
+                        >
+                          Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAddress(address._id)}
+                          className="text-sm font-medium text-[#737972] transition-colors hover:text-[#ba1a1a]"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {activeSection === 'orders' && (
+            <div className="space-y-4">
+              {ordersError && (
+                <p
+                  className="rounded-md border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]"
+                  role="alert"
+                >
+                  {ordersError}
+                </p>
+              )}
+
+              {isLoadingOrders ? (
+                <div className="rounded-lg border border-[#c3c8c1] bg-white py-16 text-center text-sm text-[#737972]">
+                  Loading your order history...
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[#c3c8c1] bg-white px-6 py-14 text-center">
+                  <span className="material-symbols-outlined text-4xl text-[#54624f]">
+                    receipt_long
+                  </span>
+
+                  <h2 className="mt-3 text-lg font-semibold text-[#1e3425]">
+                    No Orders Yet
+                  </h2>
+
+                  <p className="mt-1 text-sm text-[#737972]">
+                    Your TerraWear purchases will appear here once you place
+                    your first order.
+                  </p>
+
+                  <Link
+                    to="/shop"
+                    className="mt-5 inline-flex rounded-md bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425]"
+                  >
+                    Explore the Shop
+                  </Link>
+                </div>
+              ) : (
+                orders.map((order) => {
+                  const orderId = order._id
+                  const isExpanded = expandedOrderId === orderId
+
+                  return (
+                    <article
+                      key={orderId}
+                      className="rounded-lg border border-[#c3c8c1] bg-white p-6 transition-colors hover:border-[#82917b]"
+                    >
+                      <div className="flex flex-col justify-between gap-3 border-b border-[#e4e2dd] pb-4 sm:flex-row sm:items-center">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span className="text-base font-semibold text-[#1b1c19]">
+                            Order #{order.orderNumber}
+                          </span>
+
+                          <span className="text-sm text-[#737972]">
+                            {formatDate(order.createdAt)}
+                          </span>
+                        </div>
+
+                        <span
+                          className={`inline-flex w-fit items-center rounded border px-2.5 py-1 text-xs font-medium capitalize ${statusClass(order.status)}`}
+                        >
+                          {order.status || 'placed'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-3 py-4">
+                        {(order.items || []).map((item, index) => (
+                          <div
+                            key={`${item.product || item.sku || item.name}-${index}`}
+                            className="flex items-start justify-between gap-4"
+                          >
+                            <div className="flex items-start gap-3">
+                              {item.image && (
+                                <img
+                                  src={item.image}
+                                  alt={item.name}
+                                  className="h-14 w-14 rounded-md bg-[#efeee9] object-cover"
+                                />
+                              )}
+
+                              <div>
+                                <p className="text-sm font-medium text-[#1b1c19]">
+                                  {item.name}
+                                </p>
+
+                                <p className="text-xs text-[#737972]">
+                                  Quantity: {item.quantity}
+                                </p>
+                              </div>
+                            </div>
+
+                            <span className="shrink-0 text-sm font-medium text-[#1b1c19]">
+                              {formatPeso(item.subtotal)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-col justify-between gap-4 border-t border-[#e4e2dd] pt-4 sm:flex-row sm:items-center">
+                        <div>
+                          <span className="block text-xs text-[#737972]">
+                            Total
+                          </span>
+
+                          <span className="text-lg font-semibold text-[#1b1c19]">
+                            {formatPeso(order.total)}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedOrderId(
+                              isExpanded ? null : orderId
+                            )
+                          }
+                          className="inline-flex items-center justify-center gap-2 rounded-md border border-[#c3c8c1] bg-[#fbf9f4] px-4 py-2.5 text-sm font-medium text-[#344b3a] transition-colors hover:border-[#82917b] hover:bg-[#f5f4ee]"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">
+                            receipt_long
+                          </span>
+                          {isExpanded ? 'Hide Receipt' : 'View Receipt'}
+                        </button>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="mt-5 rounded-md border border-[#e4e2dd] bg-[#fbf9f4] p-5">
+                          <h3 className="text-base font-semibold text-[#1e3425]">
+                            Order Receipt
+                          </h3>
+
+                          <div className="mt-4 grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Order Number
+                              </p>
+                              <p className="font-medium text-[#1b1c19]">
+                                {order.orderNumber}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Order Date
+                              </p>
+                              <p className="font-medium text-[#1b1c19]">
+                                {formatDate(order.createdAt)}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Customer
+                              </p>
+                              <p className="font-medium text-[#1b1c19]">
+                                {order.customer?.fullName || '—'}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Payment Method
+                              </p>
+                              <p className="font-medium text-[#1b1c19]">
+                                {paymentLabel(order.paymentMethod)}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Delivery Method
+                              </p>
+                              <p className="font-medium capitalize text-[#1b1c19]">
+                                {order.deliveryMethod || '—'}
+                              </p>
+                            </div>
+
+                            <div>
+                              <p className="text-xs text-[#737972]">
+                                Order Status
+                              </p>
+                              <p className="font-medium capitalize text-[#1b1c19]">
+                                {order.status || 'placed'}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-5 border-t border-[#e4e2dd] pt-4">
+                            <h4 className="text-sm font-semibold text-[#1e3425]">
+                              Delivery Address
+                            </h4>
+
+                            <p className="mt-2 text-sm leading-6 text-[#424843]">
+                              {order.customer?.fullName}
+                              <br />
+                              {order.deliveryAddress?.streetAddress}
+                              {order.deliveryAddress?.apartment &&
+                                `, ${order.deliveryAddress.apartment}`}
+                              <br />
+                              {order.deliveryAddress?.city},{' '}
+                              {order.deliveryAddress?.state}{' '}
+                              {order.deliveryAddress?.postalCode}
+                              <br />
+                              {order.deliveryAddress?.country || 'Philippines'}
+                            </p>
+                          </div>
+
+                          <div className="mt-5 space-y-2 border-t border-[#e4e2dd] pt-4 text-sm">
+                            <div className="flex justify-between gap-4">
+                              <span className="text-[#737972]">
+                                Subtotal
+                              </span>
+                              <span>{formatPeso(order.subtotal)}</span>
+                            </div>
+
+                            <div className="flex justify-between gap-4">
+                              <span className="text-[#737972]">
+                                Shipping
+                              </span>
+                              <span>{formatPeso(order.shippingFee)}</span>
+                            </div>
+
+                            <div className="flex justify-between gap-4 border-t border-[#e4e2dd] pt-3 font-semibold text-[#1b1c19]">
+                              <span>Total Amount</span>
+                              <span>{formatPeso(order.total)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  )
+                })
+              )}
+            </div>
+          )}
+        </section>
       </div>
-    </section>
+    </main>
   )
 }
 

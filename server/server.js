@@ -1,3 +1,4 @@
+
 const express = require('express')
 const cors = require('cors')
 const mongoose = require('mongoose')
@@ -12,6 +13,7 @@ const authRoutes = require('./routes/authRoutes')
 const orderRoutes = require('./routes/orderRoutes')
 const cartRoutes = require('./routes/cartRoutes')
 const adminRoutes = require('./routes/adminRoutes')
+const accountRoutes = require('./routes/accountRoutes')
 
 const app = express()
 const PORT = process.env.PORT || 5000
@@ -31,6 +33,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/orders', orderRoutes)
 app.use('/api/cart', cartRoutes)
 app.use('/api/admin', adminRoutes)
+app.use('/api/account', accountRoutes)
 
 async function startServer() {
   try {

@@ -1,3 +1,4 @@
+
 const express = require('express')
 const mongoose = require('mongoose')
 const { randomBytes } = require('crypto')
@@ -9,8 +10,44 @@ const { authenticateToken } = require('../middleware/authMiddleware')
 
 const router = express.Router()
 
+router.get('/mine', authenticateToken, async (req, res) => {
+  try {
+    const orders = await Order.find({
+      user: req.userId,
+    })
+      .sort({ createdAt: -1 })
+      .lean()
+
+    res.status(200).json({
+      success: true,
+      count: orders.length,
+      data: orders,
+    })
+  } catch (error) {
+    console.error('Customer orders error:', error.message)
+
+    res.status(500).json({
+      success: false,
+      message: 'Unable to retrieve your orders.',
+    })
+  }
+})
+
+
+const validPaymentMethods = [
+  'cash_on_delivery',
+  'gcash',
+  'maya',
+  'bank_transfer',
+]
+
 router.post('/', authenticateToken, async (req, res) => {
-  const { customer, deliveryAddress, deliveryMethod } = req.body
+  const {
+    customer,
+    deliveryAddress,
+    deliveryMethod,
+    paymentMethod,
+  } = req.body
 
   if (
     !customer ||
@@ -51,17 +88,29 @@ router.post('/', authenticateToken, async (req, res) => {
     })
   }
 
+  if (!validPaymentMethods.includes(paymentMethod)) {
+    return res.status(400).json({
+      success: false,
+      message: 'Please select a valid payment method.',
+    })
+  }
+
   await Order.init()
+
   const session = await mongoose.startSession()
   let createdOrder
   let remainingStock = []
 
   try {
     await session.withTransaction(async () => {
-      const savedCart = await Cart.findOne({ user: req.userId }).session(session)
+      const savedCart = await Cart.findOne({
+        user: req.userId,
+      }).session(session)
 
       if (!savedCart || savedCart.items.length === 0) {
-        const error = new Error('Your saved cart is empty. Please add products before checking out.')
+        const error = new Error(
+          'Your saved cart is empty. Please add products before checking out.'
+        )
         error.status = 400
         throw error
       }
@@ -70,6 +119,7 @@ router.post('/', authenticateToken, async (req, res) => {
 
       for (const item of savedCart.items) {
         const productId = String(item.product)
+
         quantities.set(
           productId,
           (quantities.get(productId) || 0) + Number(item.quantity)
@@ -99,7 +149,9 @@ router.post('/', authenticateToken, async (req, res) => {
           const currentProduct = await Product.findById(productId).session(session)
 
           if (!currentProduct) {
-            const error = new Error('A product in your cart is no longer available. Please review your cart.')
+            const error = new Error(
+              'A product in your cart is no longer available. Please review your cart.'
+            )
             error.status = 409
             throw error
           }
@@ -152,6 +204,8 @@ router.post('/', authenticateToken, async (req, res) => {
             country: 'Philippines',
           },
           deliveryMethod,
+          paymentMethod,
+          paymentStatus: 'pending',
           items: orderItems,
           subtotal,
           shippingFee,
@@ -178,7 +232,9 @@ router.post('/', authenticateToken, async (req, res) => {
       )
 
       if (!updatedUser) {
-        const error = new Error('Your account could not be found. Please sign in again.')
+        const error = new Error(
+          'Your account could not be found. Please sign in again.'
+        )
         error.status = 404
         throw error
       }
@@ -199,6 +255,8 @@ router.post('/', authenticateToken, async (req, res) => {
         shippingFee: createdOrder.shippingFee,
         total: createdOrder.total,
         status: createdOrder.status,
+        paymentMethod: createdOrder.paymentMethod,
+        paymentStatus: createdOrder.paymentStatus,
         items: createdOrder.items,
         remainingStock,
       },
