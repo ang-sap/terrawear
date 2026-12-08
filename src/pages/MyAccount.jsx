@@ -43,9 +43,21 @@ function MyAccount() {
   const [isEditing, setIsEditing] = useState(false)
   const [fullName, setFullName] = useState(account.user?.name || '')
   const [email, setEmail] = useState(account.user?.email || '')
+  const [phone, setPhone] = useState(account.user?.phone || '')
+  const [shippingAddress, setShippingAddress] = useState({
+    streetAddress: account.user?.shippingAddress?.streetAddress || '',
+    apartment: account.user?.shippingAddress?.apartment || '',
+    city: account.user?.shippingAddress?.city || '',
+    state: account.user?.shippingAddress?.state || '',
+    postalCode: account.user?.shippingAddress?.postalCode || '',
+  })
 
   const [profileMessage, setProfileMessage] = useState('')
   const [profileError, setProfileError] = useState('')
+
+  const [isSavingDelivery, setIsSavingDelivery] = useState(false)
+  const [deliveryMessage, setDeliveryMessage] = useState('')
+  const [deliveryError, setDeliveryError] = useState('')
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -124,6 +136,14 @@ function MyAccount() {
 
         setFullName(updatedUser.name)
         setEmail(updatedUser.email)
+        setPhone(updatedUser.phone || '')
+        setShippingAddress({
+          streetAddress: updatedUser.shippingAddress?.streetAddress || '',
+          apartment: updatedUser.shippingAddress?.apartment || '',
+          city: updatedUser.shippingAddress?.city || '',
+          state: updatedUser.shippingAddress?.state || '',
+          postalCode: updatedUser.shippingAddress?.postalCode || '',
+        })
       } catch (error) {
         if (isMounted) {
           setProfileError(
@@ -226,6 +246,91 @@ function MyAccount() {
       )
     } finally {
       setIsSavingProfile(false)
+    }
+  }
+
+  const handleShippingAddressChange = (event) => {
+    const { name, value } = event.target
+    setShippingAddress((current) => ({
+      ...current,
+      [name]: value,
+    }))
+  }
+
+  const handleDeliveryDetailsSubmit = async (event) => {
+    event.preventDefault()
+    setDeliveryMessage('')
+    setDeliveryError('')
+
+    if (
+      !phone.trim() ||
+      !shippingAddress.streetAddress.trim() ||
+      !shippingAddress.city.trim() ||
+      !shippingAddress.state.trim() ||
+      !shippingAddress.postalCode.trim()
+    ) {
+      setDeliveryError('Please complete your contact number and required delivery address fields.')
+      return
+    }
+
+    try {
+      setIsSavingDelivery(true)
+
+      const response = await fetch(
+        'http://localhost:5000/api/auth/me/delivery-details',
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${account.token}`,
+          },
+          body: JSON.stringify({
+            phone: phone.trim(),
+            shippingAddress: {
+              streetAddress: shippingAddress.streetAddress.trim(),
+              apartment: shippingAddress.apartment.trim(),
+              city: shippingAddress.city.trim(),
+              state: shippingAddress.state.trim(),
+              postalCode: shippingAddress.postalCode.trim(),
+            },
+          }),
+        }
+      )
+
+      const data = await response.json()
+
+      if (response.status === 401) {
+        clearAccountSession()
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to save contact and delivery details.')
+      }
+
+      const updatedUser = data.data
+      const storage = account.storage === 'local' ? localStorage : sessionStorage
+
+      storage.setItem('user', JSON.stringify(updatedUser))
+      window.dispatchEvent(new Event('terrawear-user-updated'))
+
+      setAccount((current) => ({
+        ...current,
+        user: updatedUser,
+      }))
+      setPhone(updatedUser.phone || '')
+      setShippingAddress({
+        streetAddress: updatedUser.shippingAddress?.streetAddress || '',
+        apartment: updatedUser.shippingAddress?.apartment || '',
+        city: updatedUser.shippingAddress?.city || '',
+        state: updatedUser.shippingAddress?.state || '',
+        postalCode: updatedUser.shippingAddress?.postalCode || '',
+      })
+      setDeliveryMessage(data.message || 'Contact and delivery details saved successfully!')
+    } catch (error) {
+      setDeliveryError(error.message || 'Unable to connect to the server.')
+    } finally {
+      setIsSavingDelivery(false)
     }
   }
 
@@ -537,6 +642,156 @@ function MyAccount() {
                   </button>
                 </div>
               )}
+            </form>
+          </section>
+
+          <section className="rounded-lg border border-[#c3c8c1] bg-white p-5 sm:p-7">
+            <div className="mb-6">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[21px] text-[#344b3a]">
+                  local_shipping
+                </span>
+
+                <h2 className="text-lg font-semibold text-[#1e3425]">
+                  Contact &amp; Delivery Details
+                </h2>
+              </div>
+
+              <p className="mt-1 text-sm text-[#737972]">
+                Save your default contact number and delivery address. These details will automatically appear during checkout, and you can still change them for an individual order.
+              </p>
+            </div>
+
+            <form onSubmit={handleDeliveryDetailsSubmit}>
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className={labelClass} htmlFor="account-phone">
+                    Contact Number
+                  </label>
+                  <input
+                    id="account-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="09XX XXX XXXX"
+                    autoComplete="tel"
+                    required
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className={labelClass} htmlFor="account-street-address">
+                    Street Address
+                  </label>
+                  <input
+                    id="account-street-address"
+                    name="streetAddress"
+                    type="text"
+                    value={shippingAddress.streetAddress}
+                    onChange={handleShippingAddressChange}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="House number, street, building, or subdivision"
+                    autoComplete="address-line1"
+                    required
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className={labelClass} htmlFor="account-apartment">
+                    Apartment, Unit, Barangay (Optional)
+                  </label>
+                  <input
+                    id="account-apartment"
+                    name="apartment"
+                    type="text"
+                    value={shippingAddress.apartment}
+                    onChange={handleShippingAddressChange}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="Unit, floor, barangay, or additional directions"
+                    autoComplete="address-line2"
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass} htmlFor="account-city">
+                    City / Municipality
+                  </label>
+                  <input
+                    id="account-city"
+                    name="city"
+                    type="text"
+                    value={shippingAddress.city}
+                    onChange={handleShippingAddressChange}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="City or municipality"
+                    autoComplete="address-level2"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass} htmlFor="account-state">
+                    Province / Region
+                  </label>
+                  <input
+                    id="account-state"
+                    name="state"
+                    type="text"
+                    value={shippingAddress.state}
+                    onChange={handleShippingAddressChange}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="Province or region"
+                    autoComplete="address-level1"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className={labelClass} htmlFor="account-postal-code">
+                    Postal Code
+                  </label>
+                  <input
+                    id="account-postal-code"
+                    name="postalCode"
+                    type="text"
+                    value={shippingAddress.postalCode}
+                    onChange={handleShippingAddressChange}
+                    disabled={isLoadingAccount || isSavingDelivery}
+                    className={inputClass}
+                    placeholder="Postal code"
+                    autoComplete="postal-code"
+                    required
+                  />
+                </div>
+              </div>
+
+              {deliveryError && (
+                <p className="mt-4 text-sm text-[#ba1a1a]" role="alert">
+                  {deliveryError}
+                </p>
+              )}
+
+              {deliveryMessage && (
+                <p className="mt-4 text-sm text-[#344b3a]" role="status">
+                  {deliveryMessage}
+                </p>
+              )}
+
+              <div className="mt-6 flex justify-end border-t border-[#e4e2dd] pt-5">
+                <button
+                  type="submit"
+                  disabled={isSavingDelivery || isLoadingAccount}
+                  className="w-full rounded-md border border-[#344b3a] bg-[#344b3a] px-5 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                >
+                  {isSavingDelivery ? 'Saving Details...' : 'Save Delivery Details'}
+                </button>
+              </div>
             </form>
           </section>
 

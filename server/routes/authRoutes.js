@@ -133,6 +133,7 @@ router.post('/register', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
       token,
     })
@@ -214,6 +215,7 @@ router.post('/login', async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
       },
       token,
     })
@@ -244,6 +246,9 @@ router.get('/me', authenticateToken, async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
+        phone: user.phone || '',
+        shippingAddress: user.shippingAddress || {},
       },
     })
   } catch (error) {
@@ -316,6 +321,9 @@ router.put('/me', authenticateToken, async (req, res) => {
         id: user._id,
         name: user.name,
         email: user.email,
+        role: user.role || 'customer',
+        phone: user.phone || '',
+        shippingAddress: user.shippingAddress || {},
       },
     })
   } catch (error) {
@@ -331,6 +339,85 @@ router.put('/me', authenticateToken, async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Server error while updating account.',
+    })
+  }
+})
+
+router.put('/me/delivery-details', authenticateToken, async (req, res) => {
+  try {
+    const { phone, shippingAddress } = req.body
+    const address = shippingAddress || {}
+
+    if (typeof phone !== 'string' || !phone.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a contact number.',
+      })
+    }
+
+    const requiredAddressFields = [
+      'streetAddress',
+      'city',
+      'state',
+      'postalCode',
+    ]
+
+    const hasMissingAddress = requiredAddressFields.some(
+      (field) => typeof address[field] !== 'string' || !address[field].trim()
+    )
+
+    if (hasMissingAddress) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please complete your street address, city, province/region, and postal code.',
+      })
+    }
+
+    if (typeof address.apartment !== 'undefined' && typeof address.apartment !== 'string') {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid apartment, unit, or barangay detail.',
+      })
+    }
+
+    const user = await User.findById(req.userId)
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: 'User account not found.',
+      })
+    }
+
+    user.phone = phone.trim()
+    user.shippingAddress = {
+      streetAddress: address.streetAddress.trim(),
+      apartment: String(address.apartment || '').trim(),
+      city: address.city.trim(),
+      state: address.state.trim(),
+      postalCode: address.postalCode.trim(),
+    }
+
+    await user.save()
+
+    res.status(200).json({
+      success: true,
+      message: 'Contact and delivery details saved successfully!',
+      data: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role || 'customer',
+        phone: user.phone,
+        shippingAddress: user.shippingAddress,
+      },
+    })
+  } catch (error) {
+    console.error('Update delivery details error:', error.message)
+
+    res.status(500).json({
+      success: false,
+      message: 'Server error while saving delivery details.',
     })
   }
 })

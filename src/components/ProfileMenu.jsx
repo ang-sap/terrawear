@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { apiRequest, getStoredSession } from '../services/api'
 
 function getSavedUser() {
   try {
@@ -19,6 +20,26 @@ function ProfileMenu() {
   const navigate = useNavigate()
 
   useEffect(() => {
+    let isMounted = true
+
+    const refreshUser = async () => {
+      const session = getStoredSession()
+
+      if (!session.token) {
+        if (isMounted) setUser(null)
+        return
+      }
+
+      try {
+        const response = await apiRequest('/api/auth/me')
+        if (!isMounted) return
+        session.storage.setItem('user', JSON.stringify(response.data))
+        setUser(response.data)
+      } catch {
+        if (isMounted) setUser(getSavedUser())
+      }
+    }
+
     const handleOutsideClick = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
         setIsOpen(false)
@@ -26,20 +47,18 @@ function ProfileMenu() {
     }
 
     const handleEscape = (event) => {
-      if (event.key === 'Escape') {
-        setIsOpen(false)
-      }
+      if (event.key === 'Escape') setIsOpen(false)
     }
 
-    const handleUserUpdate = () => {
-      setUser(getSavedUser())
-    }
+    const handleUserUpdate = () => refreshUser()
 
+    refreshUser()
     document.addEventListener('mousedown', handleOutsideClick)
     document.addEventListener('keydown', handleEscape)
     window.addEventListener('terrawear-user-updated', handleUserUpdate)
 
     return () => {
+      isMounted = false
       document.removeEventListener('mousedown', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
       window.removeEventListener('terrawear-user-updated', handleUserUpdate)
@@ -51,12 +70,15 @@ function ProfileMenu() {
     localStorage.removeItem('user')
     sessionStorage.removeItem('token')
     sessionStorage.removeItem('user')
+    window.dispatchEvent(new Event('terrawear-user-updated'))
+    setUser(null)
     setIsOpen(false)
     navigate('/login', { replace: true })
   }
 
   const displayName = user?.name || user?.fullName || 'TerraWear Account'
   const email = user?.email || ''
+  const settingsPath = user?.role === 'admin' ? '/admin/account' : '/account'
 
   return (
     <div className="relative flex items-center" ref={menuRef}>
@@ -74,7 +96,7 @@ function ProfileMenu() {
       {isOpen && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-[60] mt-3 w-64 overflow-hidden rounded-lg border border-[#c3c8c1] bg-[#fbf9f4] text-[#1b1c19]"
+          className="absolute right-0 top-full z-[60] mt-3 w-64 overflow-hidden rounded-lg border border-[#c3c8c1] bg-[#fbf9f4] text-[#1b1c19] shadow-lg"
         >
           <div className="border-b border-[#c3c8c1]/70 px-4 py-3">
             <p className="truncate text-sm font-semibold text-[#1e3425]">{displayName}</p>
@@ -83,14 +105,26 @@ function ProfileMenu() {
 
           <div className="p-2">
             <Link
-              to="/account"
+              to={settingsPath}
               role="menuitem"
               onClick={() => setIsOpen(false)}
               className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
             >
               <span className="material-symbols-outlined text-[19px]">settings</span>
-              <span>Settings</span>
+              <span>Account Settings</span>
             </Link>
+
+            {user?.role === 'admin' && (
+              <Link
+                to="/admin/dashboard"
+                role="menuitem"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
+              >
+                <span className="material-symbols-outlined text-[19px]">dashboard</span>
+                <span>Admin Dashboard</span>
+              </Link>
+            )}
 
             <button
               type="button"
@@ -99,7 +133,7 @@ function ProfileMenu() {
               className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
             >
               <span className="material-symbols-outlined text-[19px]">logout</span>
-              <span>Logout</span>
+              <span>Sign Out</span>
             </button>
           </div>
         </div>

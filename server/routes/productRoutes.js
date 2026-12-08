@@ -1,31 +1,81 @@
 const express = require('express')
 const mongoose = require('mongoose')
+const { randomBytes } = require('crypto')
 const Product = require('../models/Product')
+const { authenticateToken, requireAdmin } = require('../middleware/authMiddleware')
 
 const router = express.Router()
 
-// CREATE - Add a new product
-router.post('/', async (req, res) => {
-  try {
-    const product = await Product.create(req.body)
+function generateSku() {
+  return `TW-${randomBytes(3).toString('hex').toUpperCase()}`
+}
 
-    res.status(201).json({
-      success: true,
-      message: 'Product created successfully!',
-      data: product,
-    })
-  } catch (error) {
-    res.status(400).json({
-      success: false,
-      message: error.message,
-    })
+function productFields(body, isUpdate = false) {
+  body = body || {}
+  const fields = [
+    'name',
+    'sku',
+    'category',
+    'material',
+    'description',
+    'price',
+    'image',
+    'alt',
+    'stock',
+  ]
+  const payload = {}
+
+  for (const field of fields) {
+    if (body[field] !== undefined) {
+      payload[field] = body[field]
+    }
   }
-})
 
-// READ - Get all products
+  if (!payload.sku) {
+    if (isUpdate) {
+      delete payload.sku
+    } else {
+      payload.sku = generateSku()
+    }
+  }
+
+  if (payload.name !== undefined) payload.name = String(payload.name).trim()
+  if (payload.sku !== undefined) payload.sku = String(payload.sku).trim().toUpperCase()
+  if (payload.category !== undefined) payload.category = String(payload.category).trim().toLowerCase()
+  if (payload.material !== undefined) payload.material = String(payload.material).trim()
+  if (payload.description !== undefined) payload.description = String(payload.description).trim()
+  if (payload.image !== undefined) payload.image = String(payload.image).trim()
+  if (payload.alt !== undefined) payload.alt = String(payload.alt).trim()
+
+  if (payload.price !== undefined) payload.price = Number(payload.price)
+  if (payload.stock !== undefined) payload.stock = Number(payload.stock)
+
+  if (payload.price !== undefined && (!Number.isFinite(payload.price) || payload.price < 0)) {
+    throw new Error('Price must be a valid number greater than or equal to zero.')
+  }
+
+  if (payload.stock !== undefined && (!Number.isInteger(payload.stock) || payload.stock < 0)) {
+    throw new Error('Stock must be a whole number greater than or equal to zero.')
+  }
+
+  if (payload.image && !/^https?:\/\//i.test(payload.image)) {
+    throw new Error('Product image must be a valid HTTP or HTTPS URL.')
+  }
+
+  if (!isUpdate) {
+    for (const field of ['name', 'category', 'description', 'price', 'stock']) {
+      if (payload[field] === undefined || payload[field] === '') {
+        throw new Error(`The ${field} field is required.`)
+      }
+    }
+  }
+
+  return payload
+}
+
 router.get('/', async (req, res) => {
   try {
-    const products = await Product.find()
+    const products = await Product.find().sort({ createdAt: -1 })
 
     res.status(200).json({
       success: true,
@@ -35,12 +85,11 @@ router.get('/', async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: error.message,
+      message: 'Unable to retrieve products.',
     })
   }
 })
 
-// READ - Get one product by ID
 router.get('/:id', async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -66,13 +115,34 @@ router.get('/:id', async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: error.message,
+      message: 'Unable to retrieve product.',
     })
   }
 })
 
-// UPDATE - Update a product by ID
-router.put('/:id', async (req, res) => {
+router.post('/', authenticateToken, requireAdmin, async (req, res) => {
+  try {
+    const payload = productFields(req.body)
+    const product = await Product.create(payload)
+
+    res.status(201).json({
+      success: true,
+      message: 'Product created successfully!',
+      data: product,
+    })
+  } catch (error) {
+    const status = error.code === 11000 ? 409 : 400
+
+    res.status(status).json({
+      success: false,
+      message: error.code === 11000
+        ? 'A product with this SKU already exists.'
+        : error.message,
+    })
+  }
+})
+
+router.put('/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
@@ -81,13 +151,11 @@ router.put('/:id', async (req, res) => {
       })
     }
 
+    const payload = productFields(req.body, true)
     const product = await Product.findByIdAndUpdate(
       req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      }
+      { $set: payload },
+      { new: true, runValidators: true }
     )
 
     if (!product) {
@@ -103,15 +171,18 @@ router.put('/:id', async (req, res) => {
       data: product,
     })
   } catch (error) {
-    res.status(400).json({
+    const status = error.code === 11000 ? 409 : 400
+
+    res.status(status).json({
       success: false,
-      message: error.message,
+      message: error.code === 11000
+        ? 'A product with this SKU already exists.'
+        : error.message,
     })
   }
 })
 
-// DELETE - Delete a product by ID
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', authenticateToken, requireAdmin, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
@@ -136,7 +207,7 @@ router.delete('/:id', async (req, res) => {
   } catch (error) {
     res.status(500).json({
       success: false,
-      message: error.message,
+      message: 'Unable to delete product.',
     })
   }
 })

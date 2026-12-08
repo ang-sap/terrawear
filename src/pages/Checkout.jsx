@@ -1,7 +1,8 @@
 
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useCart } from '../context/CartContext'
+import { apiRequest, getStoredSession } from '../services/api'
 
 const formatPeso = (amount) =>
   `₱${amount.toLocaleString('en-PH', {
@@ -10,21 +11,169 @@ const formatPeso = (amount) =>
   })}`
 
 function Checkout() {
-  const { cartItems, cartCount, cartSubtotal } = useCart()
+  const navigate = useNavigate()
+  const { cartItems, cartCount, cartSubtotal, isCartLoading, clearCart, refreshCart } = useCart()
 
   const [deliveryMethod, setDeliveryMethod] = useState('standard')
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [customerName, setCustomerName] = useState('')
+  const [orderDetails, setOrderDetails] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
+  const [isLoadingSavedDetails, setIsLoadingSavedDetails] = useState(false)
+  const [savedDetailsError, setSavedDetailsError] = useState('')
+  const [formValues, setFormValues] = useState(() => {
+    const session = getStoredSession()
+    const user = session.user || {}
+    const address = user.shippingAddress || {}
+
+    return {
+      fullName: user.name || '',
+      email: user.email || '',
+      phone: user.phone || '',
+      streetAddress: address.streetAddress || '',
+      apartment: address.apartment || '',
+      city: address.city || '',
+      state: address.state || '',
+      postalCode: address.postalCode || '',
+    }
+  })
 
   const shippingCost = deliveryMethod === 'express' ? 250 : 0
   const totalAmount = cartSubtotal + shippingCost
+  const hasSavedDeliveryDetails = Boolean(
+    formValues.phone &&
+    formValues.streetAddress &&
+    formValues.city &&
+    formValues.state &&
+    formValues.postalCode
+  )
 
-  const handleSubmit = (event) => {
+  useEffect(() => {
+    const session = getStoredSession()
+
+    if (!session.token) return undefined
+
+    let isMounted = true
+
+    const loadSavedDetails = async () => {
+      setIsLoadingSavedDetails(true)
+      setSavedDetailsError('')
+
+      try {
+        const response = await apiRequest('/api/auth/me')
+        if (!isMounted) return
+
+        const user = response.data || {}
+        const address = user.shippingAddress || {}
+
+        setFormValues((current) => ({
+          ...current,
+          fullName: user.name || current.fullName,
+          email: user.email || current.email,
+          phone: user.phone || '',
+          streetAddress: address.streetAddress || '',
+          apartment: address.apartment || '',
+          city: address.city || '',
+          state: address.state || '',
+          postalCode: address.postalCode || '',
+        }))
+
+        if (session.storage) {
+          session.storage.setItem('user', JSON.stringify(user))
+        }
+      } catch (error) {
+        if (isMounted) {
+          setSavedDetailsError(error.message || 'Unable to load your saved account details.')
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingSavedDetails(false)
+        }
+      }
+    }
+
+    loadSavedDetails()
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const handleFieldChange = (event) => {
+    const { name, value } = event.target
+    setFormValues((current) => ({
+      ...current,
+      [name]: value,
+    }))
+  }
+
+  const handleSubmit = async (event) => {
     event.preventDefault()
+    setSubmitError('')
+
+    if (cartItems.length === 0) {
+      setSubmitError('Your cart is empty.')
+      return
+    }
+
+    const session = getStoredSession()
+
+    if (!session.token) {
+      navigate('/login', { replace: true })
+      return
+    }
 
     const formData = new FormData(event.currentTarget)
-    setCustomerName(formData.get('fullName'))
-    setOrderPlaced(true)
+    const fullName = String(formData.get('fullName') || '').trim()
+
+    const payload = {
+      customer: {
+        fullName,
+        email: String(formData.get('email') || '').trim(),
+        phone: String(formData.get('phone') || '').trim(),
+      },
+      deliveryAddress: {
+        streetAddress: String(formData.get('streetAddress') || '').trim(),
+        apartment: String(formData.get('apartment') || '').trim(),
+        city: String(formData.get('city') || '').trim(),
+        state: String(formData.get('state') || '').trim(),
+        postalCode: String(formData.get('postalCode') || '').trim(),
+      },
+      deliveryMethod,
+    }
+
+    try {
+      setIsSubmitting(true)
+      const response = await apiRequest('/api/orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+
+      setCustomerName(fullName)
+      setOrderDetails(response.data)
+      setOrderPlaced(true)
+      clearCart({ persist: false })
+    } catch (error) {
+      setSubmitError(error.message || 'Unable to place your order.')
+
+      if (error.status === 401) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('user')
+        sessionStorage.removeItem('token')
+        sessionStorage.removeItem('user')
+        window.dispatchEvent(new Event('terrawear-user-updated'))
+        navigate('/login', { replace: true })
+      } else if (error.status === 409) {
+        const refreshResult = await refreshCart()
+
+        if (!refreshResult.success) {
+          setSubmitError(`${error.message} Please return to your cart and review the quantities.`)
+        }
+      }
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -93,6 +242,26 @@ function Checkout() {
                   </h2>
                 </div>
 
+                <p className="mb-4 text-xs leading-5 text-[#737972]">
+                  {isLoadingSavedDetails
+                    ? 'Loading your saved contact and delivery details...'
+                    : hasSavedDeliveryDetails
+                      ? 'Your saved account details have been filled in. You can still edit them for this order.'
+                      : 'Your account does not have saved delivery details yet. Add them once in Account Settings to autofill future checkouts.'}
+                  {' '}
+                  {!isLoadingSavedDetails && !hasSavedDeliveryDetails && (
+                    <Link to="/account" className="font-semibold text-[#344b3a] underline underline-offset-2 hover:text-[#1e3425]">
+                      Open Account Settings
+                    </Link>
+                  )}
+                </p>
+
+                {savedDetailsError && (
+                  <p className="mb-4 text-xs text-[#ba1a1a]" role="status">
+                    {savedDetailsError}
+                  </p>
+                )}
+
                 <div className="space-y-4">
 
                   {/* Full Name */}
@@ -108,6 +277,9 @@ function Checkout() {
                       id="full-name"
                       name="fullName"
                       type="text"
+                      value={formValues.fullName}
+                      onChange={handleFieldChange}
+                      autoComplete="name"
                       placeholder="Maria Santos"
                       required
                       className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -129,6 +301,9 @@ function Checkout() {
                         id="email"
                         name="email"
                         type="email"
+                        value={formValues.email}
+                        onChange={handleFieldChange}
+                        autoComplete="email"
                         placeholder="maria.santos@gmail.com"
                         required
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -151,6 +326,9 @@ function Checkout() {
                         id="phone"
                         name="phone"
                         type="tel"
+                        value={formValues.phone}
+                        onChange={handleFieldChange}
+                        autoComplete="tel"
                         placeholder="0917 555 1234"
                         required
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -193,6 +371,9 @@ function Checkout() {
                       id="street-address"
                       name="streetAddress"
                       type="text"
+                      value={formValues.streetAddress}
+                      onChange={handleFieldChange}
+                      autoComplete="address-line1"
                       placeholder="Unit 12B Tower 2, San Lorenzo Place, EDSA cor. Chino Roces Ave."
                       required
                       className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -218,6 +399,9 @@ function Checkout() {
                       id="apt-suite"
                       name="apartment"
                       type="text"
+                      value={formValues.apartment}
+                      onChange={handleFieldChange}
+                      autoComplete="address-line2"
                       placeholder="Barangay San Lorenzo"
                       className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base text-[#1b1c19] outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
                     />
@@ -238,6 +422,9 @@ function Checkout() {
                         id="city"
                         name="city"
                         type="text"
+                        value={formValues.city}
+                        onChange={handleFieldChange}
+                        autoComplete="address-level2"
                         placeholder="Makati City"
                         required
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -256,6 +443,9 @@ function Checkout() {
                         id="state"
                         name="state"
                         type="text"
+                        value={formValues.state}
+                        onChange={handleFieldChange}
+                        autoComplete="address-level1"
                         placeholder="Metro Manila"
                         required
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -274,6 +464,9 @@ function Checkout() {
                         id="postal-code"
                         name="postalCode"
                         type="text"
+                        value={formValues.postalCode}
+                        onChange={handleFieldChange}
+                        autoComplete="postal-code"
                         placeholder="1223"
                         required
                         className="w-full rounded border border-[#c3c8c1] bg-white px-3.5 py-2.5 text-base outline-none transition-colors focus:bg-[#f5f4ee] focus:ring-2 focus:ring-[#1e3425]"
@@ -388,7 +581,7 @@ function Checkout() {
               <div className="pt-1">
                 <button
                   type="submit"
-                  disabled={cartItems.length === 0}
+                  disabled={isCartLoading || cartItems.length === 0 || isSubmitting || orderPlaced}
                   className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#344b3a] px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#1e3425] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[20px]">
@@ -396,14 +589,20 @@ function Checkout() {
                   </span>
 
                   <span>
-                    Place Order ({formatPeso(totalAmount)})
+                    {isCartLoading ? 'Loading Cart...' : isSubmitting ? 'Processing Order...' : `Place Order (${formatPeso(totalAmount)})`}
                   </span>
                 </button>
               </div>
 
             </form>
 
-            {/* Simulated Order Confirmation */}
+            {submitError && (
+              <p className="rounded-lg border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]" role="alert">
+                {submitError}
+              </p>
+            )}
+
+            {/* Order Confirmation */}
             {orderPlaced && (
               <section className="rounded-lg bg-[#d5e4cb] p-6 shadow-sm">
                 <div className="flex items-start gap-4">
@@ -420,9 +619,9 @@ function Checkout() {
                     </h3>
 
                     <p className="mt-1 text-base text-[#586753]">
-                      Thank you, {customerName}. Your order #TW-80412
-                      has been received and is currently being assembled
-                      with plastic-free materials.
+                      Thank you, {customerName}. Your order #{orderDetails?.orderNumber}
+                      has been saved successfully. Product stock has been updated.
+                      Your order total is {formatPeso(orderDetails?.total || 0)}.
                     </p>
 
                     <div className="mt-4 flex gap-2">
@@ -430,9 +629,13 @@ function Checkout() {
                         <span className="material-symbols-outlined text-[18px]">
                           receipt_long
                         </span>
-                        View Packing Receipt
+                        Order Status: {orderDetails?.status || 'placed'}
                       </span>
                     </div>
+                    <Link to="/shop" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-[#1e3425] hover:underline">
+                      Continue Shopping
+                      <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+                    </Link>
                   </div>
                 </div>
               </section>
@@ -441,6 +644,7 @@ function Checkout() {
           </div>
 
           {/* Right Column: Order Summary */}
+          {!orderPlaced && (
           <aside className="lg:sticky lg:top-20 lg:col-span-5">
             <div className="rounded-lg bg-white p-6 shadow-sm">
 
@@ -575,6 +779,7 @@ function Checkout() {
 
             </div>
           </aside>
+          )}
 
         </div>
       </div>
