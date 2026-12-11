@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import logo from '../assets/terrawear-logo.svg'
+import { apiRequest } from '../services/api'
 
 function Login() {
   const navigate = useNavigate()
+  const location = useLocation()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -19,15 +21,11 @@ function Login() {
     try {
       setLoading(true)
 
-      const response = await fetch('http://localhost:5000/api/auth/login', {
+      const data = await apiRequest('/api/auth/login', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        auth: false,
         body: JSON.stringify({ email, password }),
       })
-
-      const data = await response.json()
 
       if (!response.ok) {
         throw new Error(data.message || data.error || 'Invalid email or password.')
@@ -44,7 +42,15 @@ function Login() {
 
       window.dispatchEvent(new Event('terrawear-user-updated'))
 
-      navigate(data.data?.role === 'admin' ? '/admin/dashboard' : '/shop', {
+      const requestedPath = location.state?.from
+      const returnTo =
+        typeof requestedPath === 'string' &&
+        requestedPath.startsWith('/') &&
+        !requestedPath.startsWith('//')
+          ? requestedPath
+          : '/shop'
+
+      navigate(data.data?.role === 'admin' ? '/admin/dashboard' : returnTo, {
         replace: true,
       })
     } catch (err) {
@@ -161,6 +167,7 @@ function Login() {
 
             <Link
               to="/register"
+              state={location.state}
               className="ml-1 font-medium text-[#1e3425] hover:underline"
             >
               Create account

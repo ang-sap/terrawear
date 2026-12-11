@@ -1,18 +1,10 @@
-
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { apiRequest, getStoredSession } from '../services/api'
 
 function getSavedUser() {
-  try {
-    const rawUser = localStorage.getItem('token')
-      ? localStorage.getItem('user')
-      : sessionStorage.getItem('user')
-
-    return rawUser ? JSON.parse(rawUser) : null
-  } catch {
-    return null
-  }
+  const session = getStoredSession()
+  return session.token ? session.user : null
 }
 
 function ProfileMenu() {
@@ -38,18 +30,24 @@ function ProfileMenu() {
 
         if (!isMounted) return
 
-        session.storage.setItem('user', JSON.stringify(response.data))
+        session.storage?.setItem('user', JSON.stringify(response.data))
         setUser(response.data)
-      } catch {
-        if (isMounted) setUser(getSavedUser())
+      } catch (error) {
+        if (!isMounted) return
+
+        if (error.status === 401 || error.status === 404) {
+          session.storage?.removeItem('token')
+          session.storage?.removeItem('user')
+          setUser(null)
+          return
+        }
+
+        setUser(session.user || null)
       }
     }
 
     const handleOutsideClick = (event) => {
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(event.target)
-      ) {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
         setIsOpen(false)
       }
     }
@@ -68,7 +66,6 @@ function ProfileMenu() {
 
     return () => {
       isMounted = false
-
       document.removeEventListener('mousedown', handleOutsideClick)
       document.removeEventListener('keydown', handleEscape)
       window.removeEventListener('terrawear-user-updated', handleUserUpdate)
@@ -85,17 +82,12 @@ function ProfileMenu() {
 
     setUser(null)
     setIsOpen(false)
-
     navigate('/login', { replace: true })
   }
 
-  const displayName =
-    user?.name || user?.fullName || 'TerraWear Account'
-
+  const displayName = user?.name || user?.fullName || 'TerraWear Account'
   const email = user?.email || ''
-
-  const settingsPath =
-    user?.role === 'admin' ? '/admin/account' : '/account'
+  const settingsPath = user?.role === 'admin' ? '/admin/account' : '/account'
 
   return (
     <div className="relative flex items-center" ref={menuRef}>
@@ -130,61 +122,74 @@ function ProfileMenu() {
           </div>
 
           <div className="p-2">
-            {user && user.role !== 'admin' && (
+            {user ? (
+              <>
+                {user.role !== 'admin' && (
+                  <Link
+                    to="/orders"
+                    role="menuitem"
+                    onClick={() => setIsOpen(false)}
+                    className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
+                  >
+                    <span className="material-symbols-outlined text-[19px]">
+                      local_shipping
+                    </span>
+                    <span>View Orders</span>
+                  </Link>
+                )}
+
+                <Link
+                  to={settingsPath}
+                  role="menuitem"
+                  onClick={() => setIsOpen(false)}
+                  className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
+                >
+                  <span className="material-symbols-outlined text-[19px]">
+                    settings
+                  </span>
+                  <span>Account Settings</span>
+                </Link>
+
+                {user.role === 'admin' && (
+                  <Link
+                    to="/admin/dashboard"
+                    role="menuitem"
+                    onClick={() => setIsOpen(false)}
+                    className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
+                  >
+                    <span className="material-symbols-outlined text-[19px]">
+                      dashboard
+                    </span>
+                    <span>Admin Dashboard</span>
+                  </Link>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
+                >
+                  <span className="material-symbols-outlined text-[19px]">
+                    logout
+                  </span>
+                  <span>Sign Out</span>
+                </button>
+              </>
+            ) : (
               <Link
-                to="/orders"
+                to="/login"
+                state={{ from: '/shop' }}
                 role="menuitem"
                 onClick={() => setIsOpen(false)}
                 className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
               >
                 <span className="material-symbols-outlined text-[19px]">
-                  local_shipping
+                  login
                 </span>
-
-                <span>View Orders</span>
+                <span>Sign In</span>
               </Link>
             )}
-
-            <Link
-              to={settingsPath}
-              role="menuitem"
-              onClick={() => setIsOpen(false)}
-              className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
-            >
-              <span className="material-symbols-outlined text-[19px]">
-                settings
-              </span>
-
-              <span>Account Settings</span>
-            </Link>
-
-            {user?.role === 'admin' && (
-              <Link
-                to="/admin/dashboard"
-                role="menuitem"
-                onClick={() => setIsOpen(false)}
-                className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
-              >
-                <span className="material-symbols-outlined text-[19px]">
-                  dashboard
-                </span>
-
-                <span>Admin Dashboard</span>
-              </Link>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
-              onClick={handleLogout}
-              className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-[#424843] transition-colors hover:bg-[#efeee9] hover:text-[#1e3425]"
-            >
-              <span className="material-symbols-outlined text-[19px]">
-                logout
-              </span>
-
-              <span>Sign Out</span>
-            </button>
           </div>
         </div>
       )}

@@ -1,5 +1,7 @@
 
 import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { apiRequest } from '../services/api'
 import {
     User,
     Mail,
@@ -15,6 +17,8 @@ import {
 import logo from '../assets/terrawear-logo.svg'
 
 function Register() {
+    const location = useLocation()
+    const navigate = useNavigate()
     const [showPassword, setShowPassword] = useState(false)
     const [showConfirmPassword, setShowConfirmPassword] = useState(false)
     const [loading, setLoading] = useState(false)
@@ -48,11 +52,9 @@ function Register() {
         try {
             setLoading(true)
 
-            const response = await fetch('http://localhost:5000/api/auth/register', {
+            const data = await apiRequest('/api/auth/register', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                },
+                auth: false,
                 body: JSON.stringify({
                     fullName,
                     email,
@@ -62,14 +64,33 @@ function Register() {
                 }),
             })
 
-            const data = await response.json()
-
             if (!response.ok) {
                 throw new Error(data.message || data.error || 'Registration failed.')
             }
 
-            setMessage('Your account has been created successfully!')
-            e.target.reset()
+            if (!data.token || !data.data) {
+                throw new Error('Your account was created, but the sign-in session could not be started. Please sign in.')
+            }
+
+            localStorage.removeItem('token')
+            localStorage.removeItem('user')
+            sessionStorage.removeItem('token')
+            sessionStorage.removeItem('user')
+
+            localStorage.setItem('token', data.token)
+            localStorage.setItem('user', JSON.stringify(data.data))
+
+            window.dispatchEvent(new Event('terrawear-user-updated'))
+
+            const requestedPath = location.state?.from
+            const returnTo =
+                typeof requestedPath === 'string' &&
+                requestedPath.startsWith('/') &&
+                !requestedPath.startsWith('//')
+                    ? requestedPath
+                    : '/shop'
+
+            navigate(returnTo, { replace: true })
         } catch (err) {
             setError(err.message || 'Unable to connect to the server.')
         } finally {
@@ -242,13 +263,14 @@ function Register() {
                     <div className="text-center">
                         <p className="text-sm text-[#424843]">
                             Already have an account?
-                            <a
-                                href="/login"
+                            <Link
+                                to="/login"
+                                state={location.state}
                                 className="text-[#1e3425] font-medium hover:underline ml-1 inline-flex items-center gap-0.5"
                             >
                                 Sign in
                                 <ChevronRight size={16} />
-                            </a>
+                            </Link>
                         </p>
                     </div>
                 </div>

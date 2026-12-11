@@ -17,6 +17,7 @@ import Shop from './pages/Shop'
 import About from './pages/About'
 import Cart from './pages/Cart'
 import Checkout from './pages/Checkout'
+import CheckoutGate from './components/CheckoutGate'
 import MyAccount from './pages/MyAccount'
 import Login from './pages/Login'
 import Register from './pages/Register'
@@ -51,7 +52,7 @@ function App() {
             <Route path="/shop" element={<Shop />} />
             <Route path="/about" element={<About />} />
             <Route path="/cart" element={<Cart />} />
-            <Route path="/checkout" element={<Checkout />} />
+            <Route path="/checkout" element={<CheckoutGate><Checkout /></CheckoutGate>} />
             <Route path="/account" element={<MyAccount />} />
             <Route path="/orders" element={<OrderTracker />} />
           </Route>

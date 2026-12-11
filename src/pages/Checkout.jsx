@@ -178,7 +178,7 @@ function Checkout() {
     const session = getStoredSession()
 
     if (!session.token) {
-      navigate('/login', { replace: true })
+      navigate('/login', { replace: true, state: { from: '/checkout' } })
       return
     }
 
@@ -224,7 +224,7 @@ function Checkout() {
         sessionStorage.removeItem('user')
 
         window.dispatchEvent(new Event('terrawear-user-updated'))
-        navigate('/login', { replace: true })
+        navigate('/login', { replace: true, state: { from: '/checkout' } })
       } else if (error.status === 409) {
         const refreshResult = await refreshCart()
 
