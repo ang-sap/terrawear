@@ -27,10 +27,6 @@ function Login() {
         body: JSON.stringify({ email, password }),
       })
 
-      if (!response.ok) {
-        throw new Error(data.message || data.error || 'Invalid email or password.')
-      }
-
       const storage = rememberMe ? localStorage : sessionStorage
       const otherStorage = rememberMe ? sessionStorage : localStorage
 

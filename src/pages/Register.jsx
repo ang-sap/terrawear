@@ -64,10 +64,6 @@ function Register() {
                 }),
             })
 
-            if (!response.ok) {
-                throw new Error(data.message || data.error || 'Registration failed.')
-            }
-
             if (!data.token || !data.data) {
                 throw new Error('Your account was created, but the sign-in session could not be started. Please sign in.')
             }
