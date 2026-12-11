@@ -619,11 +619,10 @@ function MyAccount() {
                   type="button"
                   onClick={() => setActiveSection(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex w-full items-center justify-between border-l-4 px-5 py-4 text-left text-sm transition-colors ${
-                    isActive
+                  className={`flex w-full items-center justify-between border-l-4 px-5 py-4 text-left text-sm transition-colors ${isActive
                       ? 'border-[#1e3425] bg-[#f5f4ee] font-semibold text-[#1e3425]'
                       : 'border-transparent text-[#424843] hover:bg-[#f5f4ee] hover:text-[#1e3425]'
-                  }`}
+                    }`}
                 >
                   <span className="flex items-center gap-3">
                     <span
@@ -660,21 +659,36 @@ function MyAccount() {
         </aside>
 
         <section className="min-w-0 lg:col-span-8 xl:col-span-9">
-          <div className="mb-6 border-b border-[#c3c8c1] pb-5">
-            <h1 className="text-2xl font-semibold tracking-tight text-[#1b1c19] sm:text-3xl">
-              {activeMenuItem?.label}
-            </h1>
+          <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h1 className="text-2xl font-semibold tracking-tight text-[#1b1c19] sm:text-3xl">
+                {activeMenuItem?.label}
+              </h1>
 
-            <p className="mt-1 text-sm leading-6 text-[#424843]">
-              {activeSection === 'details' &&
-                'Manage your personal information and account password.'}
+              <p className="mt-1 text-sm leading-6 text-[#424843]">
+                {activeSection === 'details' &&
+                  'Manage your personal information and account password.'}
 
-              {activeSection === 'orders' &&
-                'View your past TerraWear purchases and order receipts.'}
+                {activeSection === 'orders' &&
+                  'View your past TerraWear purchases and order receipts.'}
 
-              {activeSection === 'addresses' &&
-                'Manage your Philippine delivery addresses for faster checkout.'}
-            </p>
+                {activeSection === 'addresses' &&
+                  'Manage your Philippine delivery addresses for faster checkout.'}
+              </p>
+            </div>
+
+            {activeSection === 'addresses' && (
+              <button
+                type="button"
+                onClick={openNewAddressForm}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md bg-[#344b3a] px-5 py-3 text-sm font-medium text-white transition-colors hover:bg-[#1e3425]"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  add
+                </span>
+                Add New Address
+              </button>
+            )}
           </div>
 
           {loadError && (
@@ -1044,26 +1058,6 @@ function MyAccount() {
 
           {activeSection === 'addresses' && (
             <div>
-              <div className="flex flex-col justify-between gap-4 border-b border-[#c3c8c1] pb-6 sm:flex-row sm:items-center">
-                <div>
-                  <p className="text-sm text-[#424843]">
-                    Manage your Philippine delivery addresses for faster
-                    checkout.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={openNewAddressForm}
-                  className="inline-flex shrink-0 items-center justify-center gap-2 rounded-md border border-[#344b3a] bg-[#344b3a] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#1e3425]"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    add
-                  </span>
-                  Add New Address
-                </button>
-              </div>
-
               {addressError && (
                 <p
                   className="mt-5 rounded-md border border-[#e7b6b2] bg-[#fff7f6] px-4 py-3 text-sm text-[#93000a]"
@@ -1311,11 +1305,15 @@ function MyAccount() {
                   </button>
                 </div>
               ) : (
-                <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
+                <div
+                  className={`mt-6 grid grid-cols-1 gap-6 ${
+                    addresses.length > 1 ? 'md:grid-cols-2' : 'max-w-3xl'
+                  }`}
+                >
                   {addresses.map((address) => (
                     <article
                       key={address._id}
-                      className="flex flex-col justify-between rounded-lg border border-[#c3c8c1] bg-white p-6 transition-colors hover:border-[#82917b]"
+                      className="flex flex-col justify-between rounded-xl border border-[#c3c8c1] bg-white p-7 shadow-sm transition-all duration-200 hover:border-[#82917b] hover:shadow-md"
                     >
                       <div>
                         <div className="mb-4 flex items-center justify-between gap-3">
